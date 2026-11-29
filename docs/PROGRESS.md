@@ -1,0 +1,165 @@
+# Project Furious Axelon — Progress Tracker
+
+> Items are ticked (`[x]`) **only** when built **and** verified (lint, typecheck, tests, build, and security checks passing).
+
+## Section 0 — First Actions
+
+- [x] Save project brief as `docs/PROJECT_BRIEF.md`
+- [x] Create `docs/PROGRESS.md`
+- [x] Create `docs/DECISIONS.md`
+- [x] Create `docs/HUMAN_TASKS.md`
+
+---
+
+## Stage 0 — Setup
+
+- [x] Project scaffolding: Vite + React + TypeScript (strict mode)
+- [x] Styling & UI foundation: Tailwind CSS + shadcn/ui + lucide-react
+- [x] Core libraries wired: React Router, TanStack Query, react-hook-form + zod, date-fns, Supabase client
+- [x] Code quality & testing setup: ESLint + Prettier, Vitest + React Testing Library, Playwright
+- [x] `.gitignore` (ignores `.env*` except `.env.example`) and `.env.example` (empty values)
+- [x] Folder structure matching Section 9 (`src/app`, `src/features`, `src/components/ui`, `src/lib`, `src/locales`, `supabase/`, `tests/e2e/`)
+- [x] i18n setup (`react-i18next`, English `src/locales/en.json` and Bangla `src/locales/bn.json`, language switcher)
+- [x] Theme setup (light and dark mode, spacious mobile-first base styling)
+- [x] Bangladesh formatting utilities (BDT `৳1,25,000.00`, `Asia/Dhaka` dates, `+8801XXXXXXXXX` phones) with unit tests
+- [x] `vercel.json` with strict security headers (CSP, HSTS, nosniff, Referrer-Policy, Permissions-Policy) and SPA rewrites
+- [x] Stage 0 verification (`npm run lint`, `npm run typecheck`, `npm run test`, `npm run build` — zero errors, zero warnings)
+- [x] Stage 0 security checks (secret scan, `npm audit`)
+- [x] Stage 0 committed and pushed to `main`
+
+### Stage 0 Security Check Log (2026-11-29)
+
+- **RLS / DB checks (Section 11.1, 11.2, 11.5):** N/A in Stage 0 (no database tables yet; starts in Stage 1 after Supabase project creation).
+- **Secret scan (Section 11.3):** Passed — 0 matches for `service_role`, `PRIVATE KEY`, `sb_secret_`, or Turnstile secrets across `src/`, `dist/`, `index.html`, and `vercel.json`. `.gitignore` excludes `.env` and `.env.*` (except `.env.example`).
+- **Dependency audit (Section 11.4):** Passed — `npm audit --audit-level=high` reported `0 vulnerabilities`.
+- **Quality gates:** `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test` (13/13 passed), `npm run build` (clean build).
+
+---
+
+## Stage 1 — Foundation & Security Core
+
+- [ ] Database migrations: `profiles`, `roles` enum, single-owner enforcement (unique partial index + triggers), `shops`, `shop_members`, `app_settings`, `audit_log` + triggers, soft delete columns, RLS framework
+- [ ] Automated RLS verification script (`supabase/tests/`) proving every `public` table has RLS enabled and at least one policy
+- [ ] One-time owner bootstrap SQL script (`supabase/bootstrap_owner.sql`) that refuses to run twice
+- [ ] Login screen (username/password mapped to internal email + Cloudflare Turnstile CAPTCHA, no public sign-up)
+- [ ] Owner MFA (TOTP) forced enrollment and `aal2` verification
+- [ ] Auto-lock after 10 min inactivity (PIN/password unlock) + 12-hour sign-out + "Sign out of all devices"
+- [ ] Staff management Edge Functions (`create-staff`, `update-staff`, `deactivate-staff`, `reset-staff-password`) with `aal2` owner verification
+- [ ] Staff management UI screen (owner only)
+- [ ] App layout shell (mobile 5-item bottom nav: Home, Sell, Products, Reports, More; desktop left sidebar; shop switcher; per-shop accent color)
+- [ ] Stage 1 verification & Section 11 security tests against Supabase
+
+---
+
+## Stage 2 — Products
+
+- [ ] Database migrations & RLS: categories (with sub-categories), brands, units, custom fields, products, product_variants, `variant_costs` (restricted), combo_items, stock_batches (expiry), serial_numbers, stock_movements (ledger-only enforcement), price_history
+- [ ] Product CRUD with uniform variant model & size/color variant grid (clothing shop)
+- [ ] Shop-specific default fields (Bike: part number, compatible bikes, warranty; Clothing: size, color, fabric) + dynamic custom fields
+- [ ] Product photo upload (jpg/png/webp, max 2 MB, client resize/compress, random names, Storage RLS)
+- [ ] Combos/bundles, serial number tracking, expiry date batches (FEFO), automatic price history
+- [ ] Barcode support: optional field, fast manual search, camera scan (`@zxing/browser`), USB/Bluetooth keyboard scanner detection, Code128 generation (JsBarcode), printable barcode labels (jsPDF)
+- [ ] Bulk Excel import (ExcelJS, downloadable template, preview, row-by-row validation, atomic import) & Excel export
+- [ ] Stock totals, stock valuation (cost hidden from cashiers), low-stock/dead-stock/reorder views
+- [ ] Stage 2 verification & security checks
+
+---
+
+## Stage 3 — Purchases & Stock Control
+
+- [ ] Database migrations, RPCs & RLS: suppliers, purchases, purchase_items, purchase_returns, supplier_payments, purchase_orders, purchase_order_items, damages, stock_counts, stock_count_items, stock_transfers, stock_transfer_items
+- [ ] Suppliers CRUD, supplier dues & statements, supplier payments
+- [ ] Record purchases (atomic stock increase, buying price, serials, expiry)
+- [ ] Purchase orders (create, WhatsApp/PDF, convert to purchase) & purchase returns
+- [ ] Damaged goods recording & stock deduction
+- [ ] Stock count mode (scan/type, expected vs counted, owner/manager approval)
+- [ ] Stock transfers between shops (owner only, atomic)
+- [ ] Low-stock and expiring-soon alert views
+- [ ] Stage 3 verification & security checks
+
+---
+
+## Stage 4 — Selling (POS)
+
+- [ ] Database migrations, RPCs & RLS: `sales`, `sale_items`, `sale_item_costs` (restricted), `payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, `gift_vouchers`, `offers`
+- [ ] Atomic PostgreSQL RPCs: `create_sale` (with `client_uuid` idempotency, DB-side pricing/VAT/discounts/role limits/credit limits/FEFO/combos), `return_sale`, `exchange_sale`
+- [ ] Fast mobile-first POS screen (search/scan, cart, customer quick-add, retail/wholesale price tier, discounts, VAT, seasonal offers)
+- [ ] Split & partial payments, gift voucher redemption, hold/park & resume bills
+- [ ] Invoices & receipts: thermal 58mm/80mm & A4 print, PDF download, WhatsApp click-to-chat + Web Share API
+- [ ] Returns, exchanges, quotations (convert to sale), gift vouchers, seasonal offers management
+- [ ] Stage 4 verification & security checks
+
+---
+
+## Stage 5 — Customers & WhatsApp
+
+- [ ] Database migrations, RPCs & RLS: `customers`, `installment_plans`, `installments`, `loyalty_transactions`, `whatsapp_templates`, `collect_payment` RPC
+- [ ] Shared customer directory across shops (unique BD phone, retail/wholesale, credit limit, birthday, custom fields)
+- [ ] Per-shop & total dues, customer ledger/statement (PDF + WhatsApp), collect due flow
+- [ ] Loyalty points earn/redeem rules & balance tracking
+- [ ] Installment (EMI) sales, schedule tracking, overdue status, reminders
+- [ ] Editable English/Bangla WhatsApp templates, due reminder list, birthdays widget/screen, offer broadcast helper
+- [ ] Stage 5 verification & security checks
+
+---
+
+## Stage 6 — Money
+
+- [ ] Database migrations, RPCs & RLS: `expenses`, `expense_categories`, `cash_accounts`, `cash_transactions`, `owner_withdrawals`, `daily_closings`
+- [ ] Expenses tracking per shop with custom categories
+- [ ] Cashbook per shop (Cash, Bank, bKash, Nagad), automatic ledger entries, manual account transfers (owner only)
+- [ ] Owner withdrawals (separate from profit)
+- [ ] Daily cash closing (expected vs counted, locked once closed, logged owner reopen)
+- [ ] Gross and net profit calculations (COGS from `sale_item_costs`, hidden from cashiers)
+- [ ] Stage 6 verification & security checks
+
+---
+
+## Stage 7 — Reports & Dashboard
+
+- [ ] Role-aware Home Dashboard (today's sales, profit hidden for cashiers, bills, dues, low-stock, expiring-soon, birthdays, recent sales, owner daily summary)
+- [ ] Sales reports (day/week/month/year/custom; by product, variant, category, brand, staff, payment method, customer)
+- [ ] Best sellers, product sales history ("how, what and when"), hourly & weekday patterns
+- [ ] Profit & loss, expense, and cashbook reports
+- [ ] Stock reports (current, value, low stock, dead stock, expiring, movements, stock count differences)
+- [ ] Customer reports (top customers, dues aging 0–30/31–60/61–90/90+, installments), supplier reports, returns/damages/discounts reports
+- [ ] Recharts visualizations + Excel & PDF export for every report
+- [ ] Stage 7 verification & security checks
+
+---
+
+## Stage 8 — Offline & PWA
+
+- [ ] Installable PWA configuration (`vite-plugin-pwa` / Workbox, icons, manifest, standalone mode)
+- [ ] Dexie (IndexedDB) local cache (role-scoped data only) + pending sales outbox
+- [ ] Offline POS selling + online/offline status indicator & pending count badge
+- [ ] Automatic sync via `create_sale` with `client_uuid` idempotency + conflict flags for owner/manager review
+- [ ] Friendly offline notice on internet-only screens
+- [ ] Complete IndexedDB wipe on sign-out and on account deactivation
+- [ ] Stage 8 verification, Playwright offline sync test & security checks
+
+---
+
+## Stage 9 — Extras
+
+- [ ] Bike shop repair/service jobs (parts from stock + labor, status workflow, unified bill)
+- [ ] Bike shop warranty claims (linked to sale/serial, status workflow)
+- [ ] Public online catalog (`/catalog/:slug`) served via restricted view/Edge Function (toggleable per shop, "Ask on WhatsApp")
+- [ ] Full Bangla (`bn.json`) translation review across all screens
+- [ ] Recycle bin screen (owner only: restore or permanently delete with confirmation)
+- [ ] Owner full backup download (Excel/JSON) + weekly dashboard reminder
+- [ ] Settings completion (all items in Section 7.14)
+- [ ] Stage 9 verification & security checks
+
+---
+
+## Stage 10 — Final Hardening & Launch
+
+- [ ] Full security review (all rules in Sections 5 & 11)
+- [ ] Performance pass (Sell screen < 2s on mid-range phone, cached search < 300ms)
+- [ ] Accessibility & responsive pass (360px mobile, tablet, desktop; keyboard nav; contrast)
+- [ ] Complete Playwright E2E suite passing
+- [ ] Supabase Security Advisor clean (zero warnings)
+- [ ] Write `docs/USER_GUIDE.md` in simple English
+- [ ] Production deployment verified on Vercel
+- [ ] Final owner launch checklist delivered

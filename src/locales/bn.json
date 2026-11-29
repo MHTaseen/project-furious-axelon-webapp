@@ -1,0 +1,58 @@
+{
+  "app": {
+    "name": "ফিউরিয়াস অ্যাক্সেলন",
+    "tagline": "দোকান ব্যবস্থাপনা সিস্টেম",
+    "skipToContent": "মূল অংশে যান"
+  },
+  "common": {
+    "language": "ভাষা",
+    "english": "English",
+    "bangla": "বাংলা",
+    "theme": "থিম",
+    "lightMode": "হালকা",
+    "darkMode": "গাঢ়",
+    "switchToLight": "হালকা মোডে পরিবর্তন করুন",
+    "switchToDark": "গাঢ় মোডে পরিবর্তন করুন",
+    "switchLanguage": "ভাষা পরিবর্তন করুন",
+    "status": "অবস্থা",
+    "ready": "প্রস্তুত",
+    "notConfigured": "সেটআপ বাকি আছে",
+    "configured": "সংযুক্ত",
+    "online": "অনলাইন",
+    "offline": "অফলাইন"
+  },
+  "nav": {
+    "home": "হোম",
+    "sell": "বিক্রয়",
+    "products": "পণ্য",
+    "reports": "রিপোর্ট",
+    "more": "আরও"
+  },
+  "stage0": {
+    "badge": "ধাপ ০ · সেটআপ সম্পন্ন",
+    "title": "ফিউরিয়াস অ্যাক্সেলনে স্বাগতম",
+    "subtitle": "আপনার দোকান ব্যবস্থাপনা অ্যাপের ভিত্তি প্রস্তুত। উপরের বোতামগুলো দিয়ে ইংরেজি/বাংলা এবং হালকা/গাঢ় মোড পরীক্ষা করুন।",
+    "checksTitle": "সিস্টেম প্রস্তুতি",
+    "checks": {
+      "frontend": "React + TypeScript (Strict) + Tailwind CSS",
+      "i18n": "ইংরেজি এবং বাংলা ভাষা পরিবর্তন",
+      "theme": "হালকা ও গাঢ় মোড এবং পরিচ্ছন্ন ডিজাইন",
+      "formatting": "বাংলাদেশি টাকা (৳), ঢাকা সময় এবং ফোন নম্বর ফরম্যাট",
+      "supabase": "সুপাবেজ (Supabase) সংযোগ"
+    },
+    "previewTitle": "বাংলাদেশ ফরম্যাট প্রিভিউ",
+    "previewDescription": "অ্যাপের নিজস্ব ফরম্যাটার দিয়ে দেখানো নমুনা মান।",
+    "labels": {
+      "currency": "মুদ্রা (টাকা)",
+      "date": "তারিখ (ঢাকা সময়)",
+      "phone": "ফোন নম্বর"
+    },
+    "nextStepTitle": "পরবর্তী ধাপ",
+    "nextStepBody": "docs/HUMAN_TASKS.md-এ দেওয়া ধাপ ০-এর কাজগুলো (Supabase, Turnstile, Vercel এবং GitHub প্রাইভেট করা) শেষ করে \"continue\" লিখুন।"
+  },
+  "errors": {
+    "notFoundTitle": "পৃষ্ঠাটি পাওয়া যায়নি",
+    "notFoundDescription": "আপনি যে পৃষ্ঠাটি খুঁজছেন তা বিদ্যমান নেই।",
+    "goHome": "হোমে ফিরে যান"
+  }
+}

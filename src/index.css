@@ -1,0 +1,105 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens — soft neutral colors, generous spacing, accessible contrast.
+ * Each shop will dynamically override --shop-accent in Stage 1+.
+ */
+:root {
+  --background: oklch(0.985 0.002 247.839);
+  --foreground: oklch(0.145 0.015 264.052);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0.015 264.052);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0.015 264.052);
+  --primary: oklch(0.32 0.08 255);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.955 0.006 250);
+  --secondary-foreground: oklch(0.205 0.015 264);
+  --muted: oklch(0.955 0.006 250);
+  --muted-foreground: oklch(0.46 0.015 260);
+  --accent: oklch(0.945 0.012 250);
+  --accent-foreground: oklch(0.205 0.015 264);
+  --destructive: oklch(0.54 0.21 25);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.895 0.008 255);
+  --input: oklch(0.895 0.008 255);
+  --ring: oklch(0.42 0.1 255);
+  --radius: 0.75rem;
+  --shop-accent: oklch(0.45 0.14 255);
+}
+
+.dark {
+  --background: oklch(0.145 0.014 264);
+  --foreground: oklch(0.965 0.004 250);
+  --card: oklch(0.19 0.015 264);
+  --card-foreground: oklch(0.965 0.004 250);
+  --popover: oklch(0.19 0.015 264);
+  --popover-foreground: oklch(0.965 0.004 250);
+  --primary: oklch(0.72 0.12 250);
+  --primary-foreground: oklch(0.145 0.014 264);
+  --secondary: oklch(0.24 0.015 264);
+  --secondary-foreground: oklch(0.965 0.004 250);
+  --muted: oklch(0.24 0.015 264);
+  --muted-foreground: oklch(0.72 0.012 255);
+  --accent: oklch(0.26 0.02 260);
+  --accent-foreground: oklch(0.965 0.004 250);
+  --destructive: oklch(0.62 0.2 25);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.28 0.015 264);
+  --input: oklch(0.28 0.015 264);
+  --ring: oklch(0.72 0.12 250);
+  --shop-accent: oklch(0.68 0.14 250);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-shop-accent: var(--shop-accent);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-background text-foreground min-h-dvh text-base leading-relaxed;
+    font-family:
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      'Noto Sans Bengali',
+      'Hind Siliguri',
+      sans-serif;
+  }
+}

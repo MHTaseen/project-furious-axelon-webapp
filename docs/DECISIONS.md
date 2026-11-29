@@ -1,0 +1,46 @@
+# Technical Decisions Log — Project Furious Axelon
+
+This document records architectural, tooling, security, and implementation decisions made during the project.
+
+---
+
+## Stage 0 — Setup
+
+### D-001: Vite + React 19 + TypeScript (Strict) + Tailwind CSS v4 + shadcn/ui Architecture
+
+- **Context:** Section 3 specifies React + TypeScript (strict mode) + Vite, Tailwind CSS + shadcn/ui, and `lucide-react`.
+- **Decision:** Use latest stable Vite, React 19, TypeScript with `strict: true`, `noUncheckedIndexedAccess: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, Tailwind CSS v4 (via `@tailwindcss/vite`), and shadcn/ui component primitives (`class-variance-authority`, `clsx`, `tailwind-merge`, Radix UI primitives) configured with CSS custom properties for light/dark themes and dynamic per-shop accent colors.
+- **Reason:** Zero-warning strict TypeScript catches bugs early; Tailwind CSS v4 + CSS variables makes per-shop accent colors and light/dark mode clean and fast without runtime overhead.
+
+### D-002: ESLint Flat Config + Prettier + TypeScript Typechecking
+
+- **Context:** Section 1 requires `npm run lint`, `npm run typecheck`, `npm run test`, and `npm run build` to pass with zero errors and zero warnings.
+- **Decision:** Configure ESLint 9 flat config with `@eslint/js`, `typescript-eslint` (strict type-aware rules including disallowing explicit `any`), `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, and `eslint-config-prettier`. Run `eslint . --max-warnings=0` so any warning fails CI/checks.
+- **Reason:** Enforces the "no `any`, zero errors, zero warnings" quality bar automatically.
+
+### D-003: Environment Variable Validation & Safe Supabase Client Initialization
+
+- **Context:** Section 5.3 requires only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (plus `VITE_TURNSTILE_SITE_KEY` for Cloudflare Turnstile) in the frontend, with `.env.example` empty and `.env.local` git-ignored.
+- **Decision:** Validate frontend environment variables using `zod` in `src/lib/env.ts`. In Stage 0 (before the owner creates the Supabase project), `getSupabaseClient()` gracefully reports unconfigured status rather than crashing the setup screen, while strictly forbidding any `service_role` or secret key references anywhere in `src/`.
+- **Reason:** Allows Stage 0 UI verification immediately in the browser before the owner completes Supabase account creation in `HUMAN_TASKS.md`.
+
+### D-004: Bangladesh Formatting Standards (`src/lib/format.ts`)
+
+- **Context:** Section 2 specifies BDT (`৳`) with South-Asian grouping (`৳1,25,000.00`), `Asia/Dhaka` timezone, and Bangladeshi phone numbers stored as `+8801XXXXXXXXX`.
+- **Decision:** Implement pure, deterministic helper functions in `src/lib/format.ts`:
+  - `formatBDT(amount)` using explicit South-Asian grouping (`3` digits from right, then groups of `2`) with `৳` prefix and 2 decimal places so formatting is 100% consistent across all browsers/OS locales (never relying on inconsistent `Intl` implementations on older Android WebViews).
+  - `formatDhakaDate` / `formatDhakaDateTime` using `Intl.DateTimeFormat` locked to `timeZone: 'Asia/Dhaka'` (with `date-fns` for date math).
+  - `normalizeBDPhone(input)` accepting `01XXXXXXXXX`, `8801XXXXXXXXX`, `+8801XXXXXXXXX` (with optional spaces/dashes) and normalizing to `+8801[3-9]\d{8}` (valid BD mobile prefixes `013`–`019`), validated via a reusable `zod` schema.
+- **Reason:** Guarantees identical currency, date, and phone formatting on Android phones, iPhones, and desktops.
+
+### D-005: `vercel.json` Strict Security Headers
+
+- **Context:** Section 5.3 rule 5 requires strict CSP (self + Supabase + Turnstile only, `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy` (camera allowed only for self).
+- **Decision:** Configure `vercel.json` with:
+  - `Content-Security-Policy`: `default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests`
+  - `Strict-Transport-Security`: `max-age=63072000; includeSubDomains; preload`
+  - `X-Content-Type-Options`: `nosniff`
+  - `Referrer-Policy`: `strict-origin-when-cross-origin`
+  - `Permissions-Policy`: `camera=(self), microphone=(), geolocation=(), payment=(), usb=()`
+  - SPA fallback rewrite to `/index.html` for React Router routes.
+- **Note:** `style-src 'self' 'unsafe-inline'` is required by Radix UI / shadcn positioning styles and Tailwind CSS dynamic accent color CSS variables; no inline scripts are permitted.

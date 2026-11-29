@@ -1,0 +1,58 @@
+{
+  "app": {
+    "name": "Furious Axelon",
+    "tagline": "Store Management System",
+    "skipToContent": "Skip to main content"
+  },
+  "common": {
+    "language": "Language",
+    "english": "English",
+    "bangla": "বাংলা",
+    "theme": "Theme",
+    "lightMode": "Light",
+    "darkMode": "Dark",
+    "switchToLight": "Switch to light mode",
+    "switchToDark": "Switch to dark mode",
+    "switchLanguage": "Switch language",
+    "status": "Status",
+    "ready": "Ready",
+    "notConfigured": "Waiting for setup",
+    "configured": "Connected",
+    "online": "Online",
+    "offline": "Offline"
+  },
+  "nav": {
+    "home": "Home",
+    "sell": "Sell",
+    "products": "Products",
+    "reports": "Reports",
+    "more": "More"
+  },
+  "stage0": {
+    "badge": "Stage 0 · Setup Complete",
+    "title": "Welcome to Furious Axelon",
+    "subtitle": "Your store management foundation is ready. Use the controls above to test English / Bangla switching and Light / Dark mode.",
+    "checksTitle": "Foundation Readiness",
+    "checks": {
+      "frontend": "React + TypeScript (Strict) + Tailwind CSS",
+      "i18n": "English & Bangla language switching",
+      "theme": "Light & Dark mode with spacious layout",
+      "formatting": "Bangladesh BDT currency, Asia/Dhaka time, and phone formatting",
+      "supabase": "Supabase connection"
+    },
+    "previewTitle": "Bangladesh Format Preview",
+    "previewDescription": "Sample values formatted using the app's built-in helpers.",
+    "labels": {
+      "currency": "Currency (BDT)",
+      "date": "Date (Asia/Dhaka)",
+      "phone": "Phone Number"
+    },
+    "nextStepTitle": "Next Step",
+    "nextStepBody": "Complete the Stage 0 setup items in docs/HUMAN_TASKS.md (Supabase, Turnstile, Vercel, and private GitHub repo), then reply \"continue\" to build Stage 1 (Accounts, Security & Layout)."
+  },
+  "errors": {
+    "notFoundTitle": "Page not found",
+    "notFoundDescription": "The page you are looking for does not exist.",
+    "goHome": "Go to home"
+  }
+}
