@@ -1,4 +1,4 @@
-import { ChevronRight, Lock, LogOut, Shield, Users } from 'lucide-react';
+import { ChevronRight, Lock, LogOut, Shield, Truck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,7 @@ export function MorePage() {
   const { t } = useTranslation();
   const { profile, lockNow, signOut } = useAuth();
   const isOwner = profile?.role === 'owner';
+  const canManage = profile?.role === 'owner' || profile?.role === 'manager';
 
   return (
     <div className="space-y-6">
@@ -22,6 +23,22 @@ export function MorePage() {
 
       <Card>
         <CardContent className="divide-border divide-y p-2">
+          {canManage ? (
+            <Link
+              to="/purchases"
+              className="hover:bg-accent flex min-h-14 items-center justify-between gap-3 rounded-lg px-4 py-3 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                <Truck className="text-primary size-5" aria-hidden="true" />
+                <div>
+                  <p className="font-medium">{t('nav.purchases')}</p>
+                  <p className="text-muted-foreground text-xs">{t('purchases.menuSubtitle')}</p>
+                </div>
+              </div>
+              <ChevronRight className="text-muted-foreground size-5" aria-hidden="true" />
+            </Link>
+          ) : null}
+
           {isOwner ? (
             <Link
               to="/settings/staff"

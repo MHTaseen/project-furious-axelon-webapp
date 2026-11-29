@@ -162,6 +162,40 @@ This document records architectural, tooling, security, and implementation decis
 - **Decision:** Added `getDhakaISODate()` and `getDhakaCompactDate()` in `src/lib/format.ts` using `Intl.DateTimeFormat` locked to `Asia/Dhaka`. Every export filename, barcode date, report date, receipt, label, and ledger timestamp MUST use these helpers and NEVER `.toISOString().slice(0, 10)`.
 - **Reason:** Ensures Bangladesh local dates are always accurate 24/7 regardless of device timezone or time of day.
 
+---
+
+## Stage 3 — Purchases & Stock Control
+
+### D-021: Duplicate Product Guard (`products_unique_name_brand_idx`)
+
+- **Context:** Prevent accidental duplicate entries of the same product inside a shop while still allowing the same product name under a different brand.
+- **Decision:** Added partial unique index `products_unique_name_brand_idx` on `public.products (shop_id, lower(trim(name)), COALESCE(brand_id, '00000000-0000-0000-0000-000000000000'::uuid)) WHERE deleted_at IS NULL` in `0005_stage3_purchases_and_stock.sql`, paired with a live UI warning banner in `ProductFormDialog` offering a one-click **"Open existing product"** button (English & Bangla).
+- **Reason:** Enforces uniqueness at both database and UI levels without blocking multi-brand products or soft-deleted items.
+
+### D-022: Stage 3 Database-Level Cashier Isolation, Ledger-Only Supplier Balance & Server-Calculated Totals
+
+- **Context:** Buying prices, supplier accounts, purchase dues, damages, stock counts, and inter-shop transfers are sensitive business/cost data that cashiers must never read or modify, and money/stock totals must never be trusted from the browser.
+- **Decision:**
+  - All 12 Stage 3 tables enforce RLS restricting access strictly to `private.is_shop_manager_or_owner(shop_id)` (owner `aal2` or assigned shop manager), and `stock_transfers` / `stock_transfer_items` require `private.is_owner_aal2()` exclusively. Cashiers receive **0 rows** on every Stage 3 table and are rejected by every Stage 3 RPC.
+  - `suppliers.balance` is omitted from client `INSERT`/`UPDATE` column grants AND guarded by `BEFORE INSERT OR UPDATE` trigger `enforce_supplier_balance_ledger()` so balances only change inside `receive_purchase`, `pay_supplier`, and `return_purchase`.
+  - Financial, ledger, count, and transfer tables (`purchases`, `purchase_items`, `purchase_order_items`, `purchase_returns`, `supplier_payments`, `damages`, `stock_counts`, `stock_count_items`, `stock_transfers`, `stock_transfer_items`) are `SELECT`-only for `authenticated` — all writes execute strictly through atomic PostgreSQL RPCs.
+  - Sequential per-shop document numbers (`PO-BK-0001`, `PUR-BK-0001`, `PR-BK-0001`, `SC-BK-0001`, `TRF-BK-0001`) are generated atomically by internal helper `private.next_shop_doc_number()` (lives in `private` schema, never exposed to PostgREST).
+  - Updated `service_role`-only `prepare_staff_permanent_delete` to check all Stage 3 tables before hard-deleting staff.
+- **Reason:** Guarantees airtight financial integrity, stock ledger consistency, and complete cashier cost/supplier isolation.
+
+### D-023: Stage 3 Intentional `public` RPCs (Expected Security Advisor Warnings)
+
+- **Context:** In addition to the 12 intentional `public` RPCs from Stages 1–2 (`D-013`, `D-016`), `0005_stage3_purchases_and_stock.sql` adds 8 intentional `public` `SECURITY DEFINER` RPCs (all with `SET search_path = ''`, revoked from `PUBLIC`/`anon`, granted only to `authenticated`):
+  1. `public.create_purchase_order(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`.
+  2. `public.receive_purchase(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`; computes line totals, total, due, stock movements, buying cost, batches, serials, and initial payment atomically.
+  3. `public.pay_supplier(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; blocks overpayment (`amount > balance`).
+  4. `public.return_purchase(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; deducts stock (blocking negative) and reduces supplier due.
+  5. `public.record_damage(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; deducts stock and records authoritative buying cost loss.
+  6. `public.apply_stock_count(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`; computes expected vs counted on server and posts `stock_count` movements.
+  7. `public.transfer_stock(...)` — requires `private.is_owner_aal2()` ONLY; atomically posts `transfer_out` and `transfer_in` across two distinct shops.
+  8. `public.soft_delete_supplier(p_supplier_id uuid)` — requires `private.is_owner_aal2()` ONLY; refuses deletion while `balance > 0`.
+- **Reason:** Expected Supabase Security Advisor result after `0005`: **0 errors** and **21 expected warnings** (1 Pro-only leaked password + 20 intentional `public` RPCs across Stages 1–3).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

@@ -16,6 +16,12 @@ const ProductsPage = React.lazy(() =>
   })),
 );
 
+const PurchasesPage = React.lazy(() =>
+  import('@/features/purchases/PurchasesPage').then((m) => ({
+    default: m.PurchasesPage,
+  })),
+);
+
 const SecuritySettingsPage = React.lazy(() =>
   import('@/features/settings/SecuritySettingsPage').then((m) => ({
     default: m.SecuritySettingsPage,
@@ -56,6 +62,7 @@ export function AppRoutes() {
   }
 
   const isOwner = profile.role === 'owner';
+  const canManage = profile.role === 'owner' || profile.role === 'manager';
 
   return (
     <AppShell>
@@ -74,6 +81,10 @@ export function AppRoutes() {
             element={<UpcomingStagePage titleKey="nav.sell" stageLabel="Stage 4" />}
           />
           <Route path="/products" element={<ProductsPage />} />
+          <Route
+            path="/purchases"
+            element={canManage ? <PurchasesPage /> : <Navigate to="/" replace />}
+          />
           <Route
             path="/reports"
             element={<UpcomingStagePage titleKey="nav.reports" stageLabel="Stage 7" />}

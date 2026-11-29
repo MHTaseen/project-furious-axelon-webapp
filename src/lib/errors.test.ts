@@ -38,4 +38,30 @@ describe('mapDatabaseError', () => {
       ),
     ).toBe('That barcode is already used by another item in this shop.');
   });
+
+  it('maps duplicate product and Stage 3 supplier balance errors cleanly', async () => {
+    await i18n.changeLanguage('en');
+    expect(
+      mapDatabaseError(
+        new Error(
+          'duplicate key value violates unique constraint "products_unique_name_brand_idx"',
+        ),
+        i18n.t,
+      ),
+    ).toBe('A product with this name and brand already exists in this shop.');
+
+    expect(
+      mapDatabaseError(
+        new Error('Payment exceeds supplier balance (due: 1500.00, requested: 2000.00)'),
+        i18n.t,
+      ),
+    ).toBe('Payment cannot be more than the supplier due balance (৳1,500.00).');
+
+    expect(
+      mapDatabaseError(
+        new Error('Cannot delete a supplier with an unpaid balance (250.00)'),
+        i18n.t,
+      ),
+    ).toBe('Cannot delete this supplier while there is an unpaid balance. Settle the due first.');
+  });
 });

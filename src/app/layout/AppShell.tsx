@@ -14,6 +14,7 @@ import {
   ShoppingBag,
   Store,
   Sun,
+  Truck,
   Users,
 } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -130,6 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const currentLang = i18n.language === 'bn' ? 'bn' : 'en';
   const isOwner = profile?.role === 'owner';
+  const canManage = profile?.role === 'owner' || profile?.role === 'manager';
 
   const handleToggleLanguage = () => {
     void i18n.changeLanguage(currentLang === 'en' ? 'bn' : 'en');
@@ -191,6 +193,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </NavLink>
               );
             })}
+
+            {canManage ? (
+              <NavLink
+                to="/purchases"
+                className={({ isActive }) =>
+                  cn(
+                    'flex min-h-11 items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
+                    isActive
+                      ? 'bg-accent text-foreground font-semibold'
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                  )
+                }
+              >
+                <Truck className="size-5 shrink-0" aria-hidden="true" />
+                <span>{t('nav.purchases')}</span>
+              </NavLink>
+            ) : null}
 
             {isOwner ? (
               <div className="border-border mt-4 space-y-1.5 border-t pt-4">

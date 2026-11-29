@@ -743,6 +743,10 @@ export function ProductsPage() {
           editingProduct={editingProduct}
           onSaved={refreshAll}
           onMetaChanged={refreshAll}
+          onOpenExistingProduct={(existingId) => {
+            setFormOpen(false);
+            setViewingProductId(existingId);
+          }}
         />
       ) : null}
 

@@ -30,7 +30,20 @@ These are tasks that only **you** (the store owner) can do because they require 
 
 ---
 
-## Stage 2 Follow-up — Permanent Staff Delete Migration & Edge Function
+## Stage 3 — Purchases & Stock Control Migration & Security Verification
+
+Run these SQL files in **Supabase Dashboard → SQL Editor** in this **exact order**:
+
+1. **`supabase/migrations/0005_stage3_purchases_and_stock.sql`** — adds the duplicate product guard (`products_unique_name_brand_idx`), all 12 Stage 3 tables (suppliers, purchase orders, purchases, returns, supplier payments, damages, stock counts, inter-shop stock transfers), composite cross-shop FKs, ledger-only supplier balance trigger, RLS policies (completely blocking cashiers), explicit least-privilege grants, and 8 atomic RPCs. Confirm **Success**.
+2. **`supabase/tests/01_verify_rls.sql`** — verifies EVERY table in `public` has RLS + policies, zero `anon` grants, `private` helpers stay in `private`, `suppliers.balance` and Stage 3 financial/ledger tables cannot be written directly by clients, explicit `search_path`, and zero `PUBLIC`/`anon` function `EXECUTE`. Confirm **Success**.
+3. **`supabase/tests/06_test_stage3_purchases_security.sql`** — proves duplicate product guard rules (same shop+name+brand blocked, different brand allowed), `suppliers.balance` protection, full PO → Purchase → Payment → Overpayment-block → Return → Damage → Stock Count → Transfer math & ledger, `aal1` owner isolation, total cashier isolation across all Stage 3 tables & RPCs, and manager shop isolation / no transfer / no delete (rolls back cleanly). Confirm **Success**.
+4. **No Edge Functions need to be deployed for Stage 3** — all Stage 3 operations run as atomic PostgreSQL RPCs.
+5. **Check Supabase Security Advisor** (Advisors → Security Advisor → **Refresh**):
+   - Expected: **0 errors** and **21 expected warnings** (1 Pro-only leaked-password + 20 intentional `public` RPCs documented in `docs/DECISIONS.md` D-013, D-016, D-023). Paste any unexpected warning/error so we can fix it immediately.
+
+---
+
+## Stage 2 Follow-up — Permanent Staff Delete Migration & Edge Function (COMPLETED ✅)
 
 Run these SQL files in **Supabase Dashboard → SQL Editor** in this **exact order**:
 

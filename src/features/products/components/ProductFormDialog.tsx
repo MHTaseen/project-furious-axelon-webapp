@@ -51,6 +51,7 @@ interface ProductFormDialogProps {
   editingProduct: ProductWithDetails | null;
   onSaved: () => Promise<void>;
   onMetaChanged: () => Promise<void>;
+  onOpenExistingProduct?: (productId: string) => void;
 }
 
 function buildInitialValues(
@@ -152,6 +153,7 @@ export function ProductFormDialog({
   editingProduct,
   onSaved,
   onMetaChanged,
+  onOpenExistingProduct,
 }: ProductFormDialogProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
@@ -190,6 +192,7 @@ export function ProductFormDialog({
   const variantArray = useFieldArray({ control: form.control, name: 'variants' });
   const comboArray = useFieldArray({ control: form.control, name: 'combo_items' });
 
+  const nameWatch = useWatch({ control: form.control, name: 'name' }) ?? '';
   const categoryIdWatch = useWatch({ control: form.control, name: 'category_id' });
   const brandIdWatch = useWatch({ control: form.control, name: 'brand_id' });
   const unitIdWatch = useWatch({ control: form.control, name: 'unit_id' });
@@ -198,6 +201,20 @@ export function ProductFormDialog({
   const photoUrls = useWatch({ control: form.control, name: 'photo_urls' }) ?? [];
   const customFieldsWatch = useWatch({ control: form.control, name: 'custom_fields' }) ?? {};
   const watchedVariants = useWatch({ control: form.control, name: 'variants' }) ?? [];
+
+  const duplicateProduct = React.useMemo(() => {
+    const trimmed = nameWatch.trim().toLowerCase();
+    if (!trimmed) return null;
+    const targetBrand = brandIdWatch ?? null;
+    return (
+      allProducts.find(
+        (p) =>
+          p.id !== editingProduct?.id &&
+          p.name.trim().toLowerCase() === trimmed &&
+          (p.brand_id ?? null) === targetBrand,
+      ) ?? null
+    );
+  }, [allProducts, brandIdWatch, editingProduct, nameWatch]);
 
   // If units finished loading after dialog opened and unit_id is still empty on a new product, set Pieces
   React.useEffect(() => {
@@ -341,6 +358,15 @@ export function ProductFormDialog({
   };
 
   const onSubmit = async (values: ProductFormValues) => {
+    if (duplicateProduct) {
+      showToast({
+        title: t('common.errorTitle'),
+        description: t('products.duplicateProductWarning', { name: duplicateProduct.name }),
+        variant: 'error',
+      });
+      return;
+    }
+
     // Check required custom fields
     for (const cf of meta.customFields) {
       if (cf.is_required) {
@@ -407,6 +433,22 @@ export function ProductFormDialog({
               />
               {form.formState.errors.name ? (
                 <p className="text-destructive text-sm">{form.formState.errors.name.message}</p>
+              ) : null}
+              {duplicateProduct ? (
+                <div className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100">
+                  <p>{t('products.duplicateProductWarning', { name: duplicateProduct.name })}</p>
+                  {onOpenExistingProduct ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0 bg-white dark:bg-transparent"
+                      onClick={() => onOpenExistingProduct(duplicateProduct.id)}
+                    >
+                      {t('products.openExistingProduct')}
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
 
@@ -800,6 +842,33 @@ export function ProductFormDialog({
                         </div>
                       </div>
 
+                      {!isExistingSavedVariant ? (
+                        <div className="bg-muted/40 border-border grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <Label className="font-semibold">{t('products.openingStock')}</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.001"
+                              placeholder="0"
+                              {...form.register(`variants.${index}.opening_stock`)}
+                            />
+                            <p className="text-muted-foreground text-xs">
+                              {t('products.openingStockHelper')}
+                            </p>
+                          </div>
+                          {trackExpiry ? (
+                            <div className="space-y-1">
+                              <Label>{t('products.expiryDate')}</Label>
+                              <Input
+                                type="date"
+                                {...form.register(`variants.${index}.expiry_date`)}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div className="space-y-1">
                           <Label>{t('products.barcodeOptional')}</Label>
@@ -844,29 +913,6 @@ export function ProductFormDialog({
                           />
                         </div>
                       </div>
-
-                      {!isExistingSavedVariant ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div className="space-y-1">
-                            <Label>{t('products.openingStock')}</Label>
-                            <Input
-                              type="number"
-                              min={0}
-                              step="0.001"
-                              {...form.register(`variants.${index}.opening_stock`)}
-                            />
-                          </div>
-                          {trackExpiry ? (
-                            <div className="space-y-1">
-                              <Label>{t('products.expiryDate')}</Label>
-                              <Input
-                                type="date"
-                                {...form.register(`variants.${index}.expiry_date`)}
-                              />
-                            </div>
-                          ) : null}
-                        </div>
-                      ) : null}
                     </div>
                   );
                 })}
@@ -1001,7 +1047,12 @@ export function ProductFormDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={form.formState.isSubmitting || uploadingPhoto}>
+              <Button
+                type="submit"
+                disabled={
+                  form.formState.isSubmitting || uploadingPhoto || duplicateProduct !== null
+                }
+              >
                 {form.formState.isSubmitting ? t('common.saving') : t('common.save')}
               </Button>
             </DialogFooter>

@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { formatQty } from '@/lib/format';
+import { formatBDT, formatQty } from '@/lib/format';
 
 /**
  * Maps PostgreSQL / Supabase / Edge Function errors into clear, specific,
@@ -52,6 +52,38 @@ export function mapDatabaseError(
 
   if (/serial_numbers_unique_idx/i.test(raw)) {
     return t('errors.duplicateSerial');
+  }
+
+  if (/products_unique_name_brand_idx/i.test(raw)) {
+    return t('errors.duplicateProduct');
+  }
+
+  if (/suppliers_unique_name_idx/i.test(raw)) {
+    return t('errors.duplicateSupplier');
+  }
+
+  if (/suppliers_phone_bd_format/i.test(raw)) {
+    return t('errors.invalidBdPhone');
+  }
+
+  // Payment exceeds supplier balance (due: 1500.00, requested: 2000.00)
+  const balanceMatch = raw.match(/Payment exceeds supplier balance \(due:\s*([0-9.-]+)/i);
+  if (balanceMatch) {
+    return t('errors.paymentExceedsBalance', { due: formatBDT(balanceMatch[1] ?? '0') });
+  }
+
+  // Paid amount (2000.00) cannot exceed purchase total (1500.00)
+  const paidTotalMatch = raw.match(/cannot exceed purchase total \(([0-9.-]+)\)/i);
+  if (paidTotalMatch) {
+    return t('errors.paidExceedsTotal', { total: formatBDT(paidTotalMatch[1] ?? '0') });
+  }
+
+  if (/Cannot delete a supplier with an unpaid balance/i.test(raw)) {
+    return t('errors.supplierHasUnpaidBalance');
+  }
+
+  if (/Choose two different shops for stock transfer/i.test(raw)) {
+    return t('errors.transferSameShop');
   }
 
   if (/categories_unique_name_idx/i.test(raw)) {

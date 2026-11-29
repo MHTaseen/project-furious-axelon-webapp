@@ -70,7 +70,8 @@
 - [x] Bulk Excel import (`ExcelJS`, downloadable template, preview, row-by-row validation, atomic RPC import) & Excel export (buying price hidden from cashiers)
 - [x] Stock totals, stock valuation (`get_shop_stock_summary`, cost hidden from cashiers), low-stock / dead-stock / reorder views
 - [x] Stage 2 live DB verification (`0003_stage2_products.sql`, `01_verify_rls.sql`, `04_test_stage2_products_security.sql` passed; Security Advisor: 0 errors / 13 expected warnings; browser cashier isolation & Excel export verified)
-- [ ] Stage 2 QA polish & permanent staff delete (`0004_staff_delete_and_fixes.sql`, `05_test_staff_delete_security.sql`, `delete-staff` Edge Function, 12 UX/bug fixes — ready for owner retest)
+- [x] Stage 2 QA polish & permanent staff delete (`0004_staff_delete_and_fixes.sql`, `05_test_staff_delete_security.sql`, `delete-staff` Edge Function, 12 UX/bug fixes — applied & verified)
+- [x] Stage 2 Follow-up fixes: duplicate product guard (DB unique index + UI "Open existing product" banner in EN/BN) + prominent Opening Stock input with helper text ("Stock you already have right now")
 
 ### Stage 2 Security Check Log (2026-11-29)
 
@@ -83,15 +84,22 @@
 
 ## Stage 3 — Purchases & Stock Control
 
-- [ ] Database migrations, RPCs & RLS: suppliers, purchases, purchase_items, purchase_returns, supplier_payments, purchase_orders, purchase_order_items, damages, stock_counts, stock_count_items, stock_transfers, stock_transfer_items
-- [ ] Suppliers CRUD, supplier dues & statements, supplier payments
-- [ ] Record purchases (atomic stock increase, buying price, serials, expiry)
-- [ ] Purchase orders (create, WhatsApp/PDF, convert to purchase) & purchase returns
-- [ ] Damaged goods recording & stock deduction
-- [ ] Stock count mode (scan/type, expected vs counted, owner/manager approval)
-- [ ] Stock transfers between shops (owner only, atomic)
-- [ ] Low-stock and expiring-soon alert views
-- [ ] Stage 3 verification & security checks
+- [x] Database migrations, RPCs & RLS (`0005_stage3_purchases_and_stock.sql`, `06_test_stage3_purchases_security.sql`): suppliers (ledger-protected balance), purchases, purchase_items, purchase_returns, supplier_payments, purchase_orders, purchase_order_items, damages, stock_counts, stock_count_items, stock_transfers, stock_transfer_items; cashiers completely blocked at DB level; owner `aal2` enforced everywhere
+- [x] Suppliers CRUD, supplier dues & chronological statements (PDF + WhatsApp), supplier payments with overpayment protection
+- [x] Record purchases (atomic stock increase via ledger, buying price update, serials, expiry batches, camera/USB barcode scan, partial/full payment)
+- [x] Purchase orders (create, WhatsApp click-to-chat, PDF download, one-click convert to received purchase) & purchase returns to supplier
+- [x] Damaged goods recording & atomic stock/cost deduction
+- [x] Stock count mode (filter by category/brand/all, scan/type counted qty, expected vs counted diff, owner/manager approval applying ledger adjustments)
+- [x] Stock transfers between shops (owner `aal2` only, atomic out/in ledger)
+- [x] Low-stock and expiring-soon (30-day Dhaka date) alert views
+- [ ] Stage 3 live DB apply & browser verification (ready for owner to run `0005`, `01`, `06` and verify in browser)
+
+### Stage 3 Security Check Log (2026-11-30)
+
+- **Quality gates:** `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test` (38/38 passed across 6 files), `npm run build` (clean build, 0 warnings), `npm run format:check` (passed).
+- **Secret & unsafe pattern scan (Section 11.3):** Passed — 0 secret matches, 0 `dangerouslySetInnerHTML`, 0 UTC `toISOString().slice` calls across `src/`, `index.html`, and `vercel.json`.
+- **Dependency audit (Section 11.4):** Passed — `npm audit --audit-level=high` exited 0 (0 high/critical vulnerabilities).
+- **Pending owner DB apply:** Owner to run `0005_stage3_purchases_and_stock.sql`, `01_verify_rls.sql`, `06_test_stage3_purchases_security.sql` (no new Edge Functions needed) and check Supabase Security Advisor (expected: 0 errors, 21 expected warnings).
 
 ---
 

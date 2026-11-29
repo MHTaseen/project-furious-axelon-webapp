@@ -145,6 +145,41 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: stock_batches has direct write privilege granted to client roles';
   END IF;
 
+  -- 10. suppliers.balance must NEVER have direct INSERT or UPDATE privilege for client roles
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.column_privileges
+    WHERE table_schema = 'public'
+      AND table_name = 'suppliers'
+      AND column_name = 'balance'
+      AND privilege_type IN ('INSERT', 'UPDATE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: suppliers.balance has direct INSERT or UPDATE privilege granted';
+  END IF;
+
+  -- 11. Financial/stock-control tables must be SELECT-only for client roles (writes via RPCs only)
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'purchases',
+        'purchase_items',
+        'purchase_returns',
+        'supplier_payments',
+        'damages',
+        'stock_counts',
+        'stock_count_items',
+        'stock_transfers',
+        'stock_transfer_items'
+      )
+      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Stage 3 financial/stock ledger table has direct write privilege granted';
+  END IF;
+
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
 END
 $$;
