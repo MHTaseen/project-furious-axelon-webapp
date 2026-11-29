@@ -8,6 +8,13 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type UserRole = 'owner' | 'manager' | 'cashier';
 export type ProductType = 'standard' | 'combo';
 export type PaymentMethod = 'cash' | 'bkash' | 'nagad' | 'card' | 'bank';
+export type SalePaymentMethod = PaymentMethod | 'voucher' | 'loyalty';
+export type RefundMethod = PaymentMethod | 'credit';
+export type PriceTier = 'retail' | 'wholesale';
+export type DiscountType = 'none' | 'percent' | 'fixed';
+export type OfferScopeType = 'all' | 'category' | 'brand' | 'product';
+export type SaleStatus = 'completed' | 'partial_return' | 'returned' | 'voided';
+export type QuotationStatus = 'draft' | 'sent' | 'converted' | 'cancelled';
 export type PurchaseOrderStatus = 'draft' | 'sent' | 'received' | 'cancelled';
 export type StockCountStatus = 'draft' | 'approved' | 'cancelled';
 export type CustomFieldType =
@@ -80,6 +87,9 @@ export type AppSettingsRow = {
   expiry_alert_days: number;
   auto_lock_minutes: number;
   default_language: 'en' | 'bn';
+  loyalty_enabled: boolean;
+  loyalty_earn_per_100: number;
+  loyalty_point_value: number;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -455,6 +465,237 @@ export type StockTransferItemRow = {
   from_variant_id: string;
   to_variant_id: string;
   quantity: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type CustomerRow = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string;
+  birthday: string | null;
+  customer_type: PriceTier;
+  credit_limit: number;
+  loyalty_points: number;
+  notes: string;
+  custom_fields: Json;
+  is_active: boolean;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type CustomerShopBalanceRow = {
+  customer_id: string;
+  shop_id: string;
+  balance: number;
+  updated_at: string;
+};
+
+export type OfferRow = {
+  id: string;
+  shop_id: string;
+  name: string;
+  discount_type: 'percent' | 'fixed';
+  discount_value: number;
+  scope_type: OfferScopeType;
+  scope_id: string | null;
+  starts_at: string;
+  ends_at: string;
+  is_active: boolean;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type GiftVoucherRow = {
+  id: string;
+  shop_id: string;
+  code: string;
+  initial_amount: number;
+  remaining_amount: number;
+  expires_at: string | null;
+  is_active: boolean;
+  notes: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type SaleRow = {
+  id: string;
+  shop_id: string;
+  customer_id: string | null;
+  invoice_number: string;
+  client_uuid: string;
+  sale_date: string;
+  price_tier: PriceTier;
+  subtotal: number;
+  offer_discount_total: number;
+  line_discount_total: number;
+  bill_discount_type: DiscountType;
+  bill_discount_value: number;
+  bill_discount_amount: number;
+  vat_percent: number;
+  vat_amount: number;
+  grand_total: number;
+  paid_amount: number;
+  due_amount: number;
+  loyalty_points_earned: number;
+  status: SaleStatus;
+  needs_review: boolean;
+  review_note: string;
+  note: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type SaleItemRow = {
+  id: string;
+  shop_id: string;
+  sale_id: string;
+  variant_id: string;
+  product_name_snapshot: string;
+  variant_name_snapshot: string;
+  quantity: number;
+  unit_price: number;
+  offer_id: string | null;
+  offer_discount: number;
+  discount_type: DiscountType;
+  discount_value: number;
+  discount_amount: number;
+  line_total: number;
+  serial_numbers: string[];
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type SaleItemCostRow = {
+  id: string;
+  shop_id: string;
+  sale_id: string;
+  sale_item_id: string;
+  unit_cost: number;
+  total_cost: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type SalePaymentRow = {
+  id: string;
+  shop_id: string;
+  sale_id: string;
+  payment_method: SalePaymentMethod;
+  amount: number;
+  reference_no: string;
+  voucher_id: string | null;
+  points_redeemed: number;
+  payment_date: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type HeldBillRow = {
+  id: string;
+  shop_id: string;
+  customer_id: string | null;
+  label: string;
+  cart_json: Json;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type SaleReturnRow = {
+  id: string;
+  shop_id: string;
+  sale_id: string;
+  customer_id: string | null;
+  return_number: string;
+  return_date: string;
+  refund_amount: number;
+  refund_method: RefundMethod;
+  restock_condition: 'restock' | 'damaged';
+  reason: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type SaleReturnItemRow = {
+  id: string;
+  shop_id: string;
+  sale_return_id: string;
+  sale_item_id: string;
+  variant_id: string;
+  quantity: number;
+  unit_refund: number;
+  line_refund: number;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type ExchangeRow = {
+  id: string;
+  shop_id: string;
+  original_sale_id: string;
+  sale_return_id: string;
+  new_sale_id: string;
+  price_difference: number;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type QuotationRow = {
+  id: string;
+  shop_id: string;
+  customer_id: string | null;
+  quotation_number: string;
+  quote_date: string;
+  valid_until: string | null;
+  price_tier: PriceTier;
+  subtotal: number;
+  vat_percent: number;
+  vat_amount: number;
+  total_amount: number;
+  status: QuotationStatus;
+  converted_sale_id: string | null;
+  note: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type QuotationItemRow = {
+  id: string;
+  shop_id: string;
+  quotation_id: string;
+  variant_id: string;
+  product_name_snapshot: string;
+  variant_name_snapshot: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -998,6 +1239,260 @@ export type Database = {
         };
         Relationships: [];
       };
+      customers: {
+        Row: CustomerRow;
+        Insert: {
+          id?: string;
+          name: string;
+          phone?: string | null;
+          email?: string | null;
+          address?: string;
+          birthday?: string | null;
+          customer_type?: PriceTier;
+          credit_limit?: number;
+          notes?: string;
+          custom_fields?: Json;
+          is_active?: boolean;
+          created_by?: string | null;
+        };
+        Update: {
+          name?: string;
+          phone?: string | null;
+          email?: string | null;
+          address?: string;
+          birthday?: string | null;
+          customer_type?: PriceTier;
+          credit_limit?: number;
+          notes?: string;
+          custom_fields?: Json;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      customer_shop_balances: {
+        Row: CustomerShopBalanceRow;
+        Insert: {
+          customer_id: string;
+          shop_id: string;
+          balance?: number;
+        };
+        Update: {
+          balance?: number;
+        };
+        Relationships: [];
+      };
+      offers: {
+        Row: OfferRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          name: string;
+          discount_type: 'percent' | 'fixed';
+          discount_value: number;
+          scope_type?: OfferScopeType;
+          scope_id?: string | null;
+          starts_at: string;
+          ends_at: string;
+          is_active?: boolean;
+          created_by?: string | null;
+        };
+        Update: {
+          name?: string;
+          discount_type?: 'percent' | 'fixed';
+          discount_value?: number;
+          scope_type?: OfferScopeType;
+          scope_id?: string | null;
+          starts_at?: string;
+          ends_at?: string;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      gift_vouchers: {
+        Row: GiftVoucherRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          code: string;
+          initial_amount: number;
+          remaining_amount: number;
+          expires_at?: string | null;
+          is_active?: boolean;
+          notes?: string;
+          created_by?: string | null;
+        };
+        Update: {
+          is_active?: boolean;
+          expires_at?: string | null;
+          notes?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      sales: {
+        Row: SaleRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          invoice_number: string;
+          client_uuid: string;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
+      sale_items: {
+        Row: SaleItemRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          sale_id: string;
+          variant_id: string;
+          product_name_snapshot: string;
+          quantity: number;
+          unit_price: number;
+          line_total: number;
+          created_by?: string | null;
+        };
+        Update: {
+          quantity?: number;
+        };
+        Relationships: [];
+      };
+      sale_item_costs: {
+        Row: SaleItemCostRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          sale_id: string;
+          sale_item_id: string;
+          unit_cost: number;
+          total_cost: number;
+          created_by?: string | null;
+        };
+        Update: {
+          unit_cost?: number;
+        };
+        Relationships: [];
+      };
+      sale_payments: {
+        Row: SalePaymentRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          sale_id: string;
+          payment_method: SalePaymentMethod;
+          amount: number;
+          created_by?: string | null;
+        };
+        Update: {
+          reference_no?: string;
+        };
+        Relationships: [];
+      };
+      held_bills: {
+        Row: HeldBillRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          customer_id?: string | null;
+          label?: string;
+          cart_json: Json;
+          created_by?: string | null;
+        };
+        Update: {
+          label?: string;
+          cart_json?: Json;
+        };
+        Relationships: [];
+      };
+      sale_returns: {
+        Row: SaleReturnRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          sale_id: string;
+          return_number: string;
+          refund_amount: number;
+          reason: string;
+          created_by?: string | null;
+        };
+        Update: {
+          reason?: string;
+        };
+        Relationships: [];
+      };
+      sale_return_items: {
+        Row: SaleReturnItemRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          sale_return_id: string;
+          sale_item_id: string;
+          variant_id: string;
+          quantity: number;
+          unit_refund: number;
+          line_refund: number;
+          created_by?: string | null;
+        };
+        Update: {
+          quantity?: number;
+        };
+        Relationships: [];
+      };
+      exchanges: {
+        Row: ExchangeRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          original_sale_id: string;
+          sale_return_id: string;
+          new_sale_id: string;
+          price_difference: number;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
+      quotations: {
+        Row: QuotationRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          quotation_number: string;
+          created_by?: string | null;
+        };
+        Update: {
+          status?: QuotationStatus;
+          note?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      quotation_items: {
+        Row: QuotationItemRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          quotation_id: string;
+          variant_id: string;
+          product_name_snapshot: string;
+          quantity: number;
+          unit_price: number;
+          line_total: number;
+          created_by?: string | null;
+        };
+        Update: {
+          quantity?: number;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -1120,6 +1615,26 @@ export type Database = {
       soft_delete_supplier: {
         Args: { p_supplier_id: string };
         Returns: undefined;
+      };
+      create_sale: {
+        Args: { p_payload: Json };
+        Returns: Json;
+      };
+      return_sale: {
+        Args: { p_payload: Json };
+        Returns: string;
+      };
+      exchange_sale: {
+        Args: { p_payload: Json };
+        Returns: Json;
+      };
+      create_quotation: {
+        Args: { p_payload: Json };
+        Returns: string;
+      };
+      create_gift_voucher: {
+        Args: { p_payload: Json };
+        Returns: string;
       };
     };
     Enums: {

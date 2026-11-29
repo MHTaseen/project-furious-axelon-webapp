@@ -1,0 +1,92 @@
+# Final Test Checklist — Project Furious Axelon
+
+> **Owner's Master Runbook** for deploying and testing everything from Stage 3 through Stage 10.
+> Updated automatically after every completed stage.
+
+---
+
+## A. SQL Files to Run in Supabase SQL Editor (EXACT ORDER)
+
+Open **Supabase Dashboard → SQL Editor → New query**, paste each file in the **exact order below**, click **Run**, and confirm **Success** before moving to the next one.
+
+> **Never run `supabase db push`** unless earlier SQL-Editor migrations are first marked with `supabase migration repair`.
+
+### Stage 3 — Purchases & Stock Control
+
+1. `supabase/migrations/0005_stage3_purchases_and_stock.sql` — Duplicate product unique index, 12 Stage 3 tables, cross-shop composite FKs, supplier credit balances, authoritative DB-derived return costs, PO validation, RLS (cashiers blocked), and 8 atomic RPCs.
+2. `supabase/tests/01_verify_rls.sql` — Global RLS, policy, grant, `private` schema, and function `EXECUTE` verification.
+3. `supabase/tests/06_test_stage3_purchases_security.sql` — Self-cleaning Stage 3 security & math test (rolls back cleanly).
+
+### Stage 4 — Selling (POS)
+
+4. `supabase/migrations/0006_stage4_selling_pos.sql` — Shared `customers`, `customer_shop_balances`, `offers`, `gift_vouchers`, `sales`, `sale_items`, restricted `sale_item_costs`, `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, loyalty settings, RLS (cashiers blocked from COGS and other staff's sales), and 5 atomic RPCs.
+5. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
+6. `supabase/tests/07_test_stage4_selling_security.sql` — Self-cleaning Stage 4 security & math test (rolls back cleanly).
+
+_(Subsequent stages 0007–0010 will be appended here as each stage is completed.)_
+
+---
+
+## B. Edge Functions to Deploy (`--use-api`)
+
+Run from PowerShell inside `E:\Project Furious Axelon Webapp`:
+
+- **Stage 3:** None needed (all Stage 3 business logic runs in PostgreSQL RPCs).
+- **Stage 4:** None needed (all Stage 4 POS logic runs in PostgreSQL RPCs).
+
+_(Any new Edge Functions added in later stages will be listed here with their exact `npx supabase functions deploy <name> --use-api` command.)_
+
+---
+
+## C. Manual Browser Test Checklist (Grouped by Stage)
+
+Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile width, and toggle **English / বাংলা**.
+
+### Stage 3 — Purchases & Stock Control
+
+**Owner View (2FA / AAL2):**
+
+1. **Add Supplier:** Open **Purchases & Stock → Suppliers → Add Supplier**, enter name + BD phone `01712345678` → saves cleanly and formats as `+880 1712-345678`.
+2. **Create PO & Share:** Open **Purchase Orders → Create PO**, add an item and save → click **PDF** (downloads clean A4 PDF with Dhaka date & BDT totals) and click **WhatsApp** (opens prefilled `wa.me` message and status changes to **Sent**).
+3. **Convert PO to Purchase:** Click **Receive Goods** on the PO, pay a partial amount via **bKash** with a TrxID, and save → stock increases immediately in **Products**, supplier badge shows exact unpaid **Due**, PO status becomes **Received**.
+4. **Supplier Statement & Pay Due:** Click **Statement** on the supplier → shows purchase + payment + running balance, downloads Statement PDF. Click **Pay Due**, try entering more than the due → friendly plain-language error toast appears **above** the modal. Enter a valid amount → due updates immediately.
+5. **Return to Supplier & Credit Balance:** In **Purchases → Return to Supplier**, pick the supplier, product, and linked purchase (confirm unit cost is read-only from DB and cannot be forged). Return more value than remaining due → supplier badge turns to **"Supplier owes you ৳X"** (`সরবরাহকারীর কাছে পাওনা ৳X`). Try to **Delete** that supplier → blocked with friendly error. Record a new purchase for that supplier → credit banner appears and is automatically applied to the new balance.
+6. **Damaged Goods:** Open **Stock Control → Damaged Goods**, record 1 damaged unit with a reason → stock deducts immediately and loss appears in Recent Damaged Goods.
+7. **Stock Count Mode:** Open **Stock Control → Stock Count**, filter by All/Category/Brand, type a counted qty (or scan a barcode) → live Expected vs Counted diff badge shows; click **Approve & Apply Count** → product stock updates to match counted qty.
+8. **Shop Transfer (Owner Only):** Open **Stock Control → Shop Transfers**, choose From Shop → To Shop and variants, transfer 1 unit → source decreases by 1 and destination increases by 1 atomically.
+9. **Low-Stock & Expiring Alerts:** Open **Stock Control → Alerts** → confirms low/out-of-stock items and batches expiring within 30 days (Dhaka date).
+
+**Manager View (Assigned to 1 Shop):** 10. Sign in as a **Manager** assigned to Bike Shop only → sees **Purchases & Stock** for Bike Shop ONLY; **Shop Transfers** sub-tab is NOT shown; **Delete Supplier** button is NOT shown.
+
+**Cashier View (Assigned to 1 Shop):** 11. Sign in as a **Cashier** → **Purchases & Stock** does NOT appear in the sidebar or More screen; navigating directly to `/purchases` redirects back to Home; zero buying prices or supplier data visible anywhere.
+
+### Stage 4 — Selling (POS)
+
+**Owner & Manager View:**
+
+1. **Fast Cash Sale & Receipt:** Open **Sell (POS)**, search or scan a product, tap to add to cart, click **Charge**, confirm Cash payment → sequential invoice (`INV-BK-0001`) created, stock drops immediately, receipt modal opens with **Thermal 58mm / 80mm / A4** print, **Download PDF**, **WhatsApp**, and **Share PDF**.
+2. **Seasonal Offer Auto-Apply:** Open **Offers & Vouchers**, create an active 10% offer on All Products or a specific product → return to POS and add that item → offer discount applies automatically on the cart line and on the final invoice.
+3. **Gift Voucher & Split Payment:** Create a Gift Voucher (e.g. `EID300` for ৳300). In POS Charge modal, click **Split Payment** → pay part with `Gift Voucher` (`EID300`) and remainder with `bKash` + TrxID → sale saves and voucher remaining balance drops to ৳0.
+4. **Quick-Add Customer, Partial Payment & Credit Limit:** Click **+ Customer** inline, add a customer, pay less than the grand total → unpaid balance automatically adds to customer due. Try partial payment on a Walk-in sale → blocked with plain error. If customer has a credit limit, exceeding it is blocked unless Owner ticks **Owner override**.
+5. **Hold & Resume Bill:** Add items to cart, tap **Hold** → cart clears and **Held Bills (1)** button appears → tap it and click **Resume** → exact cart restores.
+6. **Return & Exchange:** Open **Sales & Returns**, click **Return** on an invoice → choose quantity, Good (Restock) or Damaged, refund method, and reason → stock & sale status update. Click **Exchange** → return 1 item and pick a replacement → creates replacement invoice and displays exact price difference.
+7. **Quotations:** Open **Quotations → New Quotation**, add items, save → download PDF / send via WhatsApp → click **Convert to Sale** → loads directly into POS cart and marks quotation **Converted** once charged.
+
+**Cashier View:** 8. Sign in as a **Cashier** → can sell in assigned shop, quick-add a retail customer, hold/resume bills, and create quotations. 9. Try entering a manual discount above `cashier_max_discount_percent` (e.g. 20%) → rejected with plain-language role-limit error. 10. Open **Sales & Returns** → sees ONLY their own sales from today; **Return**, **Exchange**, and **Offers & Vouchers** tab are hidden.
+
+---
+
+## D. Pending Verification Items from Earlier Stages
+
+1. **Excel Import (Products → Import):**
+   - Click **Download Excel Template** → opens valid `.xlsx` template with headers.
+   - Put 1 invalid row (e.g., negative price or missing name) alongside 1 valid row and upload → preview shows the exact row-by-row error and **blocks import** (0 rows saved).
+   - Fix the invalid row and import → all rows save atomically and appear immediately in the product list.
+2. **Duplicate Product Block (Products → Add Product):**
+   - Enter the exact name of an existing product with the same brand (or both blank) → amber warning banner appears: _"A product named '\<name\>' already exists in this shop. Open it instead?"_ with an **Open existing product** button (Save is disabled).
+   - Clicking **Open existing product** closes the form and opens that existing product's detail dialog.
+   - Changing to a different brand clears the warning and allows saving. Test in both English and বাংলা.
+3. **Visible Opening Stock Field (Products → Add Product):**
+   - Confirm every new variant row clearly displays the highlighted **Opening Stock** box with helper text _"Stock you already have right now"_ (`আপনার কাছে এখন যে পরিমাণ স্টক আছে`), and entering a quantity creates an `'opening'` movement in the stock ledger.
+4. **Supplier Credit ("Supplier owes you"):**
+   - Verified in Stage 3 test #5 above: returning goods beyond current due shows **"Supplier owes you ৳X"** in the supplier badge, summary card, statement dialog, PDF statement, and automatically offsets the next purchase.

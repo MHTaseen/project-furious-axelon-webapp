@@ -120,6 +120,61 @@ export function mapDatabaseError(
     return t('errors.transferSameShop');
   }
 
+  // Stage 4 POS & Customer errors
+  const discLimitMatch = raw.match(/Discount exceeds your role limit \(max:\s*([0-9.]+)%/i);
+  if (discLimitMatch) {
+    return t('errors.discountLimitExceeded', { max: discLimitMatch[1] ?? '0' });
+  }
+
+  const creditLimitMatch = raw.match(/Credit limit exceeded \(limit:\s*([0-9.-]+)/i);
+  if (creditLimitMatch) {
+    return t('errors.creditLimitExceeded', { limit: formatBDT(creditLimitMatch[1] ?? '0') });
+  }
+
+  if (/Select a customer for partial or credit sales/i.test(raw)) {
+    return t('errors.customerRequiredForDue');
+  }
+
+  if (/Gift voucher not found or inactive/i.test(raw)) {
+    return t('errors.voucherInvalid');
+  }
+
+  if (/Gift voucher has expired/i.test(raw)) {
+    return t('errors.voucherExpired');
+  }
+
+  if (/Voucher amount exceeds remaining balance/i.test(raw)) {
+    return t('errors.voucherInsufficient');
+  }
+
+  if (/customers_unique_phone_idx/i.test(raw)) {
+    return t('errors.duplicateCustomerPhone');
+  }
+
+  if (/gift_vouchers_unique_code_idx/i.test(raw)) {
+    return t('errors.duplicateVoucherCode');
+  }
+
+  if (/Return quantity exceeds sold quantity/i.test(raw)) {
+    return t('errors.saleReturnExceedsSold');
+  }
+
+  if (/Total payment.*cannot exceed grand total/i.test(raw)) {
+    return t('errors.paymentExceedsGrandTotal');
+  }
+
+  if (/Not enough loyalty points/i.test(raw)) {
+    return t('errors.insufficientLoyaltyPoints');
+  }
+
+  if (/Cashiers can only use wholesale pricing/i.test(raw)) {
+    return t('errors.wholesaleCustomerOnly');
+  }
+
+  if (/Serial number .+ is not available in stock/i.test(raw)) {
+    return t('errors.serialNotAvailable');
+  }
+
   if (/categories_unique_name_idx/i.test(raw)) {
     return t('errors.duplicateCategory');
   }

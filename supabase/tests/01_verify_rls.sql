@@ -180,6 +180,43 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Stage 3 financial/stock ledger table has direct write privilege granted';
   END IF;
 
+  -- 12. Stage 4 protected columns (customers.loyalty_points, gift_vouchers.remaining_amount) must NOT be directly writable
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.column_privileges
+    WHERE table_schema = 'public'
+      AND (
+        (table_name = 'customers' AND column_name = 'loyalty_points')
+        OR (table_name = 'gift_vouchers' AND column_name IN ('initial_amount', 'remaining_amount'))
+      )
+      AND privilege_type IN ('INSERT', 'UPDATE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Protected loyalty or voucher balance column is directly writable by client roles';
+  END IF;
+
+  -- 13. Stage 4 financial/COGS tables must be SELECT-only for client roles
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'customer_shop_balances',
+        'sales',
+        'sale_items',
+        'sale_item_costs',
+        'sale_payments',
+        'sale_returns',
+        'sale_return_items',
+        'exchanges',
+        'quotation_items'
+      )
+      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Stage 4 financial/COGS table has direct write privilege granted';
+  END IF;
+
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
 END
 $$;

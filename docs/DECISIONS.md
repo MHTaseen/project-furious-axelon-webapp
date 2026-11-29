@@ -196,6 +196,19 @@ This document records architectural, tooling, security, and implementation decis
   8. `public.soft_delete_supplier(p_supplier_id uuid)` — requires `private.is_owner_aal2()` ONLY; refuses deletion while `balance <> 0` (either unpaid due or supplier credit).
 - **Reason:** Expected Supabase Security Advisor result after `0005`: **0 errors** and **21 expected warnings** (1 Pro-only leaked password + 20 intentional `public` RPCs across Stages 1–3).
 
+---
+
+## Stage 4 — Selling (POS)
+
+### D-024: Stage 4 POS Architecture, Authoritative Server-Side Pricing & COGS Isolation
+
+- **Context:** Section 5.2 & 7.4 require all sale prices, offers, discounts, role discount caps, VAT, COGS snapshots, dues, credit limits, voucher redemptions, and loyalty points to be computed authoritatively inside PostgreSQL, with COGS (`sale_item_costs`) strictly hidden from cashiers and cashiers restricted to viewing ONLY their own sales of today (`Asia/Dhaka`).
+- **Decision:**
+  - Created shared `customers` directory + `customer_shop_balances` in `0006_stage4_selling_pos.sql` alongside `offers`, `gift_vouchers`, `sales`, `sale_items`, `sale_item_costs`, `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, and `quotation_items`, plus loyalty settings columns on `app_settings`.
+  - Added 5 intentional `public` `SECURITY DEFINER` RPCs (`create_sale`, `return_sale`, `exchange_sale`, `create_quotation`, `create_gift_voucher` — all with `SET search_path = ''`, revoked from `PUBLIC`/`anon`, granted to `authenticated` only) plus `private.deduct_fefo_batches`.
+  - `create_sale` enforces `client_uuid` idempotency, ignores client prices, auto-applies active seasonal offers, enforces role discount caps, deducts standard & combo component stock + FEFO batches + serials, snapshots COGS into restricted `sale_item_costs`, enforces customer credit limits (with owner `aal2` override), and supports offline negative-stock flagging (`needs_review = true`).
+  - Expected Supabase Security Advisor warnings after `0006`: **0 errors, 26 expected warnings** (1 Pro-only leaked password + 25 intentional `public` RPCs across Stages 1–4).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

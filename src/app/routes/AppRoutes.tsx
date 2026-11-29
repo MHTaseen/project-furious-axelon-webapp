@@ -16,6 +16,12 @@ const ProductsPage = React.lazy(() =>
   })),
 );
 
+const SellPage = React.lazy(() =>
+  import('@/features/sell/SellPage').then((m) => ({
+    default: m.SellPage,
+  })),
+);
+
 const PurchasesPage = React.lazy(() =>
   import('@/features/purchases/PurchasesPage').then((m) => ({
     default: m.PurchasesPage,
@@ -76,10 +82,7 @@ export function AppRoutes() {
       >
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route
-            path="/sell"
-            element={<UpcomingStagePage titleKey="nav.sell" stageLabel="Stage 4" />}
-          />
+          <Route path="/sell" element={<SellPage />} />
           <Route path="/products" element={<ProductsPage />} />
           <Route
             path="/purchases"

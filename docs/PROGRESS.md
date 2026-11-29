@@ -105,13 +105,13 @@
 
 ## Stage 4 — Selling (POS)
 
-- [ ] Database migrations, RPCs & RLS: `sales`, `sale_items`, `sale_item_costs` (restricted), `payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, `gift_vouchers`, `offers`
-- [ ] Atomic PostgreSQL RPCs: `create_sale` (with `client_uuid` idempotency, DB-side pricing/VAT/discounts/role limits/credit limits/FEFO/combos), `return_sale`, `exchange_sale`
-- [ ] Fast mobile-first POS screen (search/scan, cart, customer quick-add, retail/wholesale price tier, discounts, VAT, seasonal offers)
-- [ ] Split & partial payments, gift voucher redemption, hold/park & resume bills
-- [ ] Invoices & receipts: thermal 58mm/80mm & A4 print, PDF download, WhatsApp click-to-chat + Web Share API
-- [ ] Returns, exchanges, quotations (convert to sale), gift vouchers, seasonal offers management
-- [ ] Stage 4 verification & security checks
+- [x] Database migrations, RPCs & RLS (`0006_stage4_selling_pos.sql`, `07_test_stage4_selling_security.sql`): `customers`, `customer_shop_balances`, `sales`, `sale_items`, `sale_item_costs` (restricted from cashiers), `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, `gift_vouchers`, `offers`
+- [x] Atomic PostgreSQL RPCs: `create_sale` (with `client_uuid` idempotency, DB-side pricing/VAT/discounts/role limits/credit limits/FEFO/combos/vouchers/loyalty), `return_sale`, `exchange_sale`, `create_quotation`, `create_gift_voucher`
+- [x] Fast mobile-first POS screen (`SellPage`: search/scan, cart, customer quick-add, retail/wholesale price tier, discounts, VAT, seasonal offers)
+- [x] Split & partial payments, gift voucher redemption, loyalty points redemption, hold/park & resume bills (`ChargeDialog`)
+- [x] Invoices & receipts: thermal 58mm/80mm & A4 print, PDF download, WhatsApp click-to-chat + Web Share API (`SaleReceiptDialog`, `receipt.ts`)
+- [x] Returns, exchanges, quotations (convert to sale), gift vouchers, seasonal offers management (`SalesHistoryTab`, `QuotationsTab`, `OffersAndVouchersTab`)
+- [x] Stage 4 automated verification (lint, typecheck, unit tests, build, security checks) — manual live DB apply listed in `docs/FINAL_TEST_CHECKLIST.md`
 
 ---
 
