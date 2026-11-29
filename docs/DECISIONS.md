@@ -55,19 +55,30 @@ This document records architectural, tooling, security, and implementation decis
 - **Decision:** Confirmed that HaveIBeenPwned leaked-password protection requires the Supabase Pro plan. Keep on the Free plan as required, and enforce strong password complexity in both Supabase Auth and Zod/Edge Function validation: minimum **10 characters** requiring **lowercase, uppercase, digits, and symbols**, plus Turnstile CAPTCHA and owner TOTP 2FA.
 - **Reason:** Stays 100% free while maintaining strong credential hygiene.
 
-### D-007: Explicit Least-Privilege `GRANT`s on Every Migration (Auto-Grant OFF)
+### D-007: Explicit Least-Privilege `GRANT`s & Revoked Default Function Privileges (ALL Stages)
 
-- **Context:** The owner created the Supabase project (`raicqdxgmnylwvqnjrdl`) with **"Grant API access to new tables automatically" UNTICKED** and **"Enable RLS on new tables automatically" TICKED**.
-- **Decision:** Every SQL migration explicitly revokes default `PUBLIC`/`anon`/`authenticated` privileges and grants only the exact minimum table, column, and function privileges needed by `authenticated`. Zero privileges are granted to `anon` in Stage 1 (only the dedicated public catalog view/function will be exposed in Stage 9). On `public.profiles`, `app_pin_hash` is excluded from `GRANT SELECT (...)` so no client can ever query the hash.
-- **Reason:** Provides defense-in-depth alongside Row Level Security.
+- **Context:** The owner created the Supabase project (`raicqdxgmnylwvqnjrdl`) with **"Grant API access to new tables automatically" UNTICKED** and **"Enable RLS on new tables automatically" TICKED**. In PostgreSQL, newly created functions still receive `EXECUTE` granted to `PUBLIC` by default.
+- **Decision:**
+  - `0001_stage1_foundation.sql` executes `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;`, revokes default table/function privileges, and explicitly `REVOKE`s then selectively `GRANT`s table, column, and function privileges to `authenticated` (and `service_role` where server-only).
+  - **Rule for ALL future migrations:** Every new table must have explicit minimal `GRANT`s; every new function must explicitly `REVOKE EXECUTE ... FROM PUBLIC, anon, authenticated` and then `GRANT EXECUTE` only to the exact role(s) that need it. Zero privileges are granted to `anon` except the Stage 9 public catalog view/function.
+  - `supabase/tests/01_verify_rls.sql` fails if `anon` or `PUBLIC` can execute any function in `public`.
+  - On `public.profiles`, `app_pin_hash` is excluded from `GRANT SELECT (...)` so no client can ever query the hash.
+- **Reason:** Provides strict defense-in-depth alongside Row Level Security.
 
-### D-008: Single-Owner Enforcement & `aal2` MFA Policy Split
+### D-008: Single-Owner Enforcement & Strict Universal `aal2` Rule (ALL Stages)
 
 - **Context:** Section 5.1 requires exactly ONE owner account ever, forced TOTP MFA on first owner login, and `aal2` verification for owner-only actions.
 - **Decision:**
-  - Enforced in PostgreSQL with both `profiles_single_owner_idx` (unique partial index `WHERE role = 'owner'`) and `enforce_single_owner_rules()` trigger blocking client-API owner creation, promotion to owner, changing owner role, deactivating/soft-deleting, or deleting the owner.
-  - `profiles` SELECT allows an active user to read their own row at `aal1` so the app can identify `role = 'owner'` immediately after password login and redirect them into forced TOTP setup/verification (`MfaGatePage`). All owner-only management tables (`app_settings`, `audit_log`, all staff `profiles`, `shops` writes, `shop_members` writes, and all 4 staff Edge Functions) require `public.is_owner_aal2()`.
-- **Reason:** Prevents lockouts during initial owner login while ensuring zero privileged owner reads or writes can occur without verified TOTP `aal2`.
+  - Enforced in PostgreSQL with both `profiles_single_owner_idx` (unique partial index `WHERE role = 'owner'`) and `enforce_single_owner_rules()` trigger blocking client-API owner creation, promotion to owner, role change, deactivation, soft-delete, or hard-delete of the owner.
+  - **Rule for ALL stages:** Owner privileges in ANY RLS policy, RPC, helper function (including `public.has_shop_access()`), or Edge Function **ALWAYS require `aal2`** (`public.is_owner_aal2()`). An owner session at `aal1` (password only, before MFA) may **ONLY** read its own row in `public.profiles` and complete MFA enrollment/verification — it cannot read `shops`, business data, settings, audit logs, or execute privileged RPCs/Edge Functions.
+  - Verified by `supabase/tests/02_test_owner_aal1.sql` and `supabase/tests/run_stage1_security_tests.mjs`.
+- **Reason:** Prevents lockouts during initial owner login while ensuring a stolen owner password without the 2FA authenticator grants zero access to business data.
+
+### D-011: SQL Migration Workflow (SQL Editor vs `supabase db push`)
+
+- **Context:** Migrations are being applied manually by pasting SQL files into the Supabase Dashboard **SQL Editor**.
+- **Decision:** Keep applying numbered migrations (`supabase/migrations/0001_...`, `0002_...`, etc.) in order via the Supabase SQL Editor. **Do NOT** run `supabase db push` later unless all previously applied migrations are first recorded in Supabase's migration history table via `npx supabase migration repair --status applied <version>`.
+- **Reason:** Running `supabase db push` against a database where migrations were pasted in the SQL Editor would attempt to re-apply already-run migrations and fail or conflict.
 
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 

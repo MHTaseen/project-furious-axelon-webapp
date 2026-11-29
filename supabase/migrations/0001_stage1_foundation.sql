@@ -389,7 +389,7 @@ AS $$
   SELECT
     CASE
       WHEN NOT public.is_active_user() THEN false
-      WHEN public.is_owner() THEN true
+      WHEN public.is_owner() THEN public.is_owner_aal2()
       ELSE EXISTS (
         SELECT 1
         FROM public.shop_members sm
@@ -404,6 +404,7 @@ $$;
 
 -- ----------------------------------------------------------------------------
 -- 6. App Lock PIN RPCs (never expose app_pin_hash to the browser)
+--    Owner must have MFA (aal2) before using any RPC beyond profile read.
 -- ----------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.set_app_pin(p_pin text)
@@ -415,6 +416,10 @@ AS $$
 BEGIN
   IF NOT public.is_active_user() THEN
     RAISE EXCEPTION 'Unauthorized';
+  END IF;
+
+  IF public.is_owner() AND NOT public.is_owner_aal2() THEN
+    RAISE EXCEPTION 'Owner with 2FA verification is required';
   END IF;
 
   IF p_pin IS NULL OR p_pin !~ '^[0-9]{4,6}$' THEN
@@ -437,6 +442,10 @@ DECLARE
   v_hash text;
 BEGIN
   IF NOT public.is_active_user() THEN
+    RETURN false;
+  END IF;
+
+  IF public.is_owner() AND NOT public.is_owner_aal2() THEN
     RETURN false;
   END IF;
 
@@ -464,14 +473,18 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.profiles
-    WHERE id = auth.uid()
-      AND is_active = true
-      AND deleted_at IS NULL
-      AND app_pin_hash IS NOT NULL
-  );
+  SELECT
+    CASE
+      WHEN public.is_owner() AND NOT public.is_owner_aal2() THEN false
+      ELSE EXISTS (
+        SELECT 1
+        FROM public.profiles
+        WHERE id = auth.uid()
+          AND is_active = true
+          AND deleted_at IS NULL
+          AND app_pin_hash IS NOT NULL
+      )
+    END;
 $$;
 
 -- ----------------------------------------------------------------------------
@@ -598,13 +611,13 @@ CREATE POLICY shops_update_owner_only
   WITH CHECK (public.is_owner_aal2());
 
 -- Shop members policies:
--- - Active user sees own assignments; owner (aal2) manages all assignments.
+-- - Active non-owner staff sees own assignments; owner requires aal2.
 CREATE POLICY shop_members_select_self_or_owner
   ON public.shop_members
   FOR SELECT
   TO authenticated
   USING (
-    (user_id = (SELECT auth.uid()) AND public.is_active_user())
+    (user_id = (SELECT auth.uid()) AND public.is_active_user() AND NOT public.is_owner())
     OR public.is_owner_aal2()
   );
 
@@ -645,13 +658,35 @@ CREATE POLICY audit_log_select_owner_only
 
 -- ----------------------------------------------------------------------------
 -- 9. Explicit Least-Privilege Grants (auto-grant is OFF on this project)
+--    New Postgres functions get EXECUTE granted to PUBLIC by default; revoke
+--    default EXECUTE privileges and explicitly REVOKE then GRANT per function.
 -- ----------------------------------------------------------------------------
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO authenticated, service_role;
 
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;
+
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+
+-- Explicit per-function REVOKE before selective GRANT
+REVOKE EXECUTE ON FUNCTION public.set_updated_at() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.enforce_single_owner_rules() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.prevent_audit_log_mutation() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.write_audit_log() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.current_user_role() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.is_active_user() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.is_owner() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.is_owner_aal2() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.has_shop_access(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.set_app_pin(text) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.verify_app_pin(text) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.has_app_pin() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.soft_delete_shop(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.restore_shop(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.revoke_user_sessions(uuid) FROM PUBLIC, anon, authenticated;
 
 -- Profiles: explicitly omit app_pin_hash from client SELECT
 GRANT SELECT (

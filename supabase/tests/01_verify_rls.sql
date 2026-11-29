@@ -1,5 +1,5 @@
 -- ============================================================================
--- Automated RLS & Security Audit Check (Section 11.1)
+-- Automated RLS, Grant & Function Security Audit Check (Section 11.1)
 -- Run in Supabase SQL Editor after every migration.
 -- Fails with an exception if ANY security invariant is violated.
 -- ============================================================================
@@ -10,6 +10,7 @@ DECLARE
   v_no_policy_tables text;
   v_anon_table_grants text;
   v_mutable_search_path_funcs text;
+  v_public_or_anon_funcs text;
 BEGIN
   -- 1. Every table in `public` MUST have RLS enabled
   SELECT string_agg(c.relname, ', ')
@@ -72,6 +73,21 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Functions in public missing explicit search_path: %', v_mutable_search_path_funcs;
   END IF;
 
-  RAISE NOTICE 'ALL RLS, POLICY, GRANT, AND SEARCH_PATH CHECKS PASSED.';
+  -- 5. Neither PUBLIC nor `anon` may execute ANY function in `public`
+  --    (aclexplode with acldefault handles both NULL default ACLs and explicit grants)
+  SELECT string_agg(DISTINCT p.proname, ', ')
+  INTO v_public_or_anon_funcs
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS acl
+  WHERE n.nspname = 'public'
+    AND acl.privilege_type = 'EXECUTE'
+    AND (acl.grantee = 0 OR acl.grantee = 'anon'::regrole);
+
+  IF v_public_or_anon_funcs IS NOT NULL THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Functions in public executable by PUBLIC or anon: %', v_public_or_anon_funcs;
+  END IF;
+
+  RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
 END
 $$;

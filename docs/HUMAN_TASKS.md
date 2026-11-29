@@ -4,6 +4,8 @@ These are tasks that only **you** (the store owner) can do because they require 
 
 > **Important Security Reminder:** Never paste your Supabase **service_role / secret key** into chat, code, or Vercel's `VITE_` variables. Only the **Project URL** and **anon / publishable key** go into the frontend.
 
+> **Important Migration Note:** We apply SQL migrations by pasting them into the **Supabase SQL Editor**. Do **NOT** run `npx supabase db push` later unless we first mark earlier migrations as applied using `npx supabase migration repair --status applied <version>`.
+
 ---
 
 ## Stage 0 — Accounts, Hosting & Security Setup (COMPLETED ✅)
@@ -32,11 +34,11 @@ Follow these steps in order **before** testing Stage 1 in the browser.
 
 ---
 
-### Step 2: Run the automated RLS & Grant verification SQL
+### Step 2: Run the automated RLS, Grant & Function EXECUTE verification SQL
 
 1. In Supabase **SQL Editor**, click **New query**.
 2. Open `supabase/tests/01_verify_rls.sql`, copy all of it, paste into SQL Editor, and click **Run**.
-3. Confirm it succeeds with **Success** (in the Messages tab you will see `ALL RLS, POLICY, GRANT, AND SEARCH_PATH CHECKS PASSED.`).
+3. Confirm it succeeds with **Success** (proving every `public` table has RLS + policies, `anon` has zero table grants, every function has an explicit `search_path`, and neither `PUBLIC` nor `anon` can execute any function in `public`).
 
 ---
 
@@ -63,36 +65,50 @@ Follow these steps in order **before** testing Stage 1 in the browser.
    - Optionally change `'Store Owner'` to your real name.
 4. Click **Run**.
 5. Confirm you see **Success** (`SUCCESS: Single owner profile created...`).
-6. _(Optional safety test)_ Click **Run** a **second time** — it MUST fail with `ABORTED: An owner account already exists. This bootstrap script can only run once.` That proves nobody can ever run it again!
+6. _(Safety check)_ Click **Run** a **second time** — it MUST fail with `ABORTED: An owner account already exists. This bootstrap script can only run once.`
 
 ---
 
-### Step 5: Deploy the 4 Staff Management Edge Functions
+### Step 5: Verify Owner `aal1` vs `aal2` isolation in SQL Editor
 
-You only need to do this once for Stage 1 (using the Supabase CLI from your terminal):
+1. In Supabase **SQL Editor**, click **New query**.
+2. Open `supabase/tests/02_test_owner_aal1.sql`, copy all of it, paste into SQL Editor, and click **Run**.
+3. Confirm it succeeds with **Success** (proving an owner with password only at `aal1` can read ONLY their own profile and 0 shops/settings/audit rows, while `aal2` sees both shops).
 
-1. Open PowerShell in `E:\Project Furious Axelon Webapp`.
-2. Log in to Supabase CLI (opens your browser to approve):
+---
+
+### Step 6: Deploy the 4 Staff Management Edge Functions
+
+Open PowerShell in `E:\Project Furious Axelon Webapp`:
+
+1. Log in to Supabase CLI (opens your browser to approve):
    ```powershell
    npx supabase login
    ```
-3. Link your project:
+2. Link your project:
    ```powershell
    npx supabase link --project-ref raicqdxgmnylwvqnjrdl
    ```
-   _(Enter your database password when asked.)_
-4. Deploy the 4 staff functions:
+   _(Enter your database password when asked. Do NOT run `supabase db push`.)_
+3. Deploy the 4 staff functions:
    ```powershell
    npx supabase functions deploy create-staff
    npx supabase functions deploy update-staff
    npx supabase functions deploy deactivate-staff
    npx supabase functions deploy reset-staff-password
    ```
+   > **If Docker is not installed (or deploy fails with a Docker error):** run the exact same commands with `--use-api` at the end (no Docker needed):
+   ```powershell
+   npx supabase functions deploy create-staff --use-api
+   npx supabase functions deploy update-staff --use-api
+   npx supabase functions deploy deactivate-staff --use-api
+   npx supabase functions deploy reset-staff-password --use-api
+   ```
    _(Supabase automatically injects `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` securely on the server — you do NOT need to paste any keys!)_
 
 ---
 
-### Step 6: Check Supabase Security Advisor (Section 11.5)
+### Step 7: Check Supabase Security Advisor (Section 11.5)
 
 1. In your Supabase Dashboard left sidebar, click **Advisors** → **Security Advisor**.
 2. Click **Refresh** (top right).
