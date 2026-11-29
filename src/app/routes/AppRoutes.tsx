@@ -34,6 +34,12 @@ const CustomersPage = React.lazy(() =>
   })),
 );
 
+const MoneyPage = React.lazy(() =>
+  import('@/features/money/MoneyPage').then((m) => ({
+    default: m.MoneyPage,
+  })),
+);
+
 const SecuritySettingsPage = React.lazy(() =>
   import('@/features/settings/SecuritySettingsPage').then((m) => ({
     default: m.SecuritySettingsPage,
@@ -95,6 +101,7 @@ export function AppRoutes() {
             path="/purchases"
             element={canManage ? <PurchasesPage /> : <Navigate to="/" replace />}
           />
+          <Route path="/money" element={canManage ? <MoneyPage /> : <Navigate to="/" replace />} />
           <Route
             path="/reports"
             element={<UpcomingStagePage titleKey="nav.reports" stageLabel="Stage 7" />}

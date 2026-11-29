@@ -221,6 +221,19 @@ This document records architectural, tooling, security, and implementation decis
   - Added 4 intentional `public` `SECURITY DEFINER` RPCs (`collect_customer_payment`, `create_installment_plan`, `pay_installment`, `soft_delete_customer`).
   - Expected Supabase Security Advisor warnings after `0007`: **0 errors, 30 expected warnings** (1 Pro-only leaked password + 29 intentional `public` RPCs across Stages 1–5).
 
+---
+
+## Stage 6 — Money
+
+### D-026: Automatic Ledger Cashbook, Strict Manager Cashbook Exclusion & True Profit Math
+
+- **Context:** Sections 7.7 and 11.2 require automatic cashbook posting from every payment/refund/expense/withdrawal, separate tracking of owner withdrawals from profit, locked daily closings with logged owner reopen, and strict isolation blocking both cashiers AND managers from `cash_accounts`, `cash_transactions`, and `owner_withdrawals`.
+- **Decision:**
+  - Created `expense_categories`, `expenses`, `cash_accounts`, `cash_transactions` (append-only), `owner_withdrawals`, and `daily_closings` in `0008_stage6_money.sql`.
+  - Added automatic `AFTER INSERT` / `AFTER UPDATE` triggers on `sale_payments`, `customer_payments`, `supplier_payments`, and `sale_returns` calling `private.post_cash_entry(...)` so every real cash/bKash/Nagad/card/bank movement updates the cashbook automatically.
+  - Added 6 intentional `public` `SECURITY DEFINER` RPCs (`record_expense`, `record_owner_withdrawal`, `transfer_cash_between_accounts`, `close_daily_cash`, `reopen_daily_closing`, `get_profit_summary`).
+  - Expected Supabase Security Advisor warnings after `0008`: **0 errors, 36 expected warnings** (1 Pro-only leaked password + 35 intentional `public` RPCs across Stages 1–6).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

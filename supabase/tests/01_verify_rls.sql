@@ -234,6 +234,24 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Stage 5 financial/EMI table has direct write privilege granted';
   END IF;
 
+  -- 15. Stage 6 financial/cashbook tables must be SELECT-only for client roles
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'expenses',
+        'cash_accounts',
+        'cash_transactions',
+        'owner_withdrawals',
+        'daily_closings'
+      )
+      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Stage 6 money/cashbook table has direct write privilege granted';
+  END IF;
+
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
 END
 $$;

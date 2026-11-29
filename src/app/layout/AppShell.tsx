@@ -17,6 +17,7 @@ import {
   Sun,
   Truck,
   Users,
+  Wallet,
 } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { NavLink } from 'react-router-dom';
@@ -211,20 +212,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </NavLink>
 
             {canManage ? (
-              <NavLink
-                to="/purchases"
-                className={({ isActive }) =>
-                  cn(
-                    'flex min-h-11 items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
-                    isActive
-                      ? 'bg-accent text-foreground font-semibold'
-                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-                  )
-                }
-              >
-                <Truck className="size-5 shrink-0" aria-hidden="true" />
-                <span>{t('nav.purchases')}</span>
-              </NavLink>
+              <>
+                <NavLink
+                  to="/purchases"
+                  className={({ isActive }) =>
+                    cn(
+                      'flex min-h-11 items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
+                      isActive
+                        ? 'bg-accent text-foreground font-semibold'
+                        : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                    )
+                  }
+                >
+                  <Truck className="size-5 shrink-0" aria-hidden="true" />
+                  <span>{t('nav.purchases')}</span>
+                </NavLink>
+                <NavLink
+                  to="/money"
+                  className={({ isActive }) =>
+                    cn(
+                      'flex min-h-11 items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
+                      isActive
+                        ? 'bg-accent text-foreground font-semibold'
+                        : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                    )
+                  }
+                >
+                  <Wallet className="size-5 shrink-0" aria-hidden="true" />
+                  <span>{t('nav.money')}</span>
+                </NavLink>
+              </>
             ) : null}
 
             {isOwner ? (

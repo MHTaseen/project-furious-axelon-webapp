@@ -787,6 +787,101 @@ export type WhatsappTemplateRow = {
   created_by: string | null;
 };
 
+export type ExpenseCategoryRow = {
+  id: string;
+  shop_id: string;
+  name: string;
+  is_active: boolean;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type ExpenseRow = {
+  id: string;
+  shop_id: string;
+  category_id: string;
+  amount: number;
+  payment_method: PaymentMethod;
+  expense_date: string;
+  note: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type CashAccountRow = {
+  id: string;
+  shop_id: string;
+  account_type: 'cash' | 'bank' | 'bkash' | 'nagad';
+  name: string;
+  balance: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CashTransactionRow = {
+  id: string;
+  shop_id: string;
+  account_id: string;
+  direction: 'in' | 'out';
+  tx_type: string;
+  amount: number;
+  balance_after: number;
+  reference_type: string | null;
+  reference_id: string | null;
+  tx_date: string;
+  note: string;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type OwnerWithdrawalRow = {
+  id: string;
+  shop_id: string;
+  amount: number;
+  payment_method: 'cash' | 'bkash' | 'nagad' | 'bank';
+  withdrawal_date: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type DailyClosingRow = {
+  id: string;
+  shop_id: string;
+  closing_date: string;
+  expected_cash: number;
+  counted_cash: number;
+  difference: number;
+  status: 'closed' | 'reopened';
+  note: string;
+  closed_by: string | null;
+  reopened_by: string | null;
+  reopened_at: string | null;
+  reopen_reason: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type ProfitSummaryRow = {
+  total_sales: number;
+  total_returns: number;
+  net_sales: number;
+  total_cogs: number;
+  gross_profit: number;
+  total_expenses: number;
+  net_profit: number;
+  owner_withdrawals: number | null;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -1662,6 +1757,92 @@ export type Database = {
         };
         Relationships: [];
       };
+      expense_categories: {
+        Row: ExpenseCategoryRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          name: string;
+          is_active?: boolean;
+          created_by?: string | null;
+        };
+        Update: {
+          name?: string;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      expenses: {
+        Row: ExpenseRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          category_id: string;
+          amount: number;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
+      cash_accounts: {
+        Row: CashAccountRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          account_type: 'cash' | 'bank' | 'bkash' | 'nagad';
+          name: string;
+        };
+        Update: {
+          name?: string;
+        };
+        Relationships: [];
+      };
+      cash_transactions: {
+        Row: CashTransactionRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          account_id: string;
+          direction: 'in' | 'out';
+          tx_type: string;
+          amount: number;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
+      owner_withdrawals: {
+        Row: OwnerWithdrawalRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          amount: number;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
+      daily_closings: {
+        Row: DailyClosingRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          closing_date: string;
+          counted_cash: number;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -1836,6 +2017,61 @@ export type Database = {
       soft_delete_customer: {
         Args: { p_customer_id: string };
         Returns: undefined;
+      };
+      record_expense: {
+        Args: {
+          p_shop_id: string;
+          p_category_id: string;
+          p_amount: number;
+          p_payment_method?: string;
+          p_expense_date?: string | null;
+          p_note?: string;
+        };
+        Returns: string;
+      };
+      record_owner_withdrawal: {
+        Args: {
+          p_shop_id: string;
+          p_amount: number;
+          p_payment_method?: string;
+          p_withdrawal_date?: string | null;
+          p_note?: string;
+        };
+        Returns: string;
+      };
+      transfer_cash_between_accounts: {
+        Args: {
+          p_shop_id: string;
+          p_from_account_id: string;
+          p_to_account_id: string;
+          p_amount: number;
+          p_note?: string;
+        };
+        Returns: undefined;
+      };
+      close_daily_cash: {
+        Args: {
+          p_shop_id: string;
+          p_closing_date: string;
+          p_counted_cash: number;
+          p_note?: string;
+        };
+        Returns: string;
+      };
+      reopen_daily_closing: {
+        Args: {
+          p_closing_id: string;
+          p_reason: string;
+        };
+        Returns: undefined;
+      };
+      get_profit_summary: {
+        Args: {
+          p_shop_id?: string | null;
+          p_start_date?: string | null;
+          p_end_date?: string | null;
+        };
+        Returns: ProfitSummaryRow[];
       };
     };
     Enums: {

@@ -192,6 +192,18 @@ export function mapDatabaseError(
     return t('errors.installmentOverpayment');
   }
 
+  if (/Daily cash for this date is already closed/i.test(raw)) {
+    return t('errors.dayAlreadyClosed');
+  }
+
+  if (/Choose two different accounts to transfer between/i.test(raw)) {
+    return t('errors.transferSameAccount');
+  }
+
+  if (/expense_categories_unique_name_idx/i.test(raw)) {
+    return t('errors.duplicateExpenseCategory');
+  }
+
   if (/categories_unique_name_idx/i.test(raw)) {
     return t('errors.duplicateCategory');
   }

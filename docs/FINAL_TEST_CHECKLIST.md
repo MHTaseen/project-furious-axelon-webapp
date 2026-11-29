@@ -29,7 +29,13 @@ Open **Supabase Dashboard → SQL Editor → New query**, paste each file in the
 8. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
 9. `supabase/tests/08_test_stage5_customers_security.sql` — Self-cleaning Stage 5 security & math test (rolls back cleanly).
 
-_(Subsequent stages 0008–0010 will be appended here as each stage is completed.)_
+### Stage 6 — Money
+
+10. `supabase/migrations/0008_stage6_money.sql` — `expense_categories`, `expenses`, `cash_accounts`, `cash_transactions` (append-only with auto-posting triggers from sales/payments/returns), `owner_withdrawals`, `daily_closings`, strict RLS (managers & cashiers blocked from cashbook/withdrawals), and 6 atomic RPCs.
+11. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
+12. `supabase/tests/09_test_stage6_money_security.sql` — Self-cleaning Stage 6 security & profit test (rolls back cleanly).
+
+_(Subsequent stages 0009–0010 will be appended here as each stage is completed.)_
 
 ---
 
@@ -40,6 +46,7 @@ Run from PowerShell inside `E:\Project Furious Axelon Webapp`:
 - **Stage 3:** None needed (all Stage 3 business logic runs in PostgreSQL RPCs).
 - **Stage 4:** None needed (all Stage 4 POS logic runs in PostgreSQL RPCs).
 - **Stage 5:** None needed (all Stage 5 customer/EMI/template logic runs in PostgreSQL RPCs & RLS).
+- **Stage 6:** None needed (all Stage 6 money/cashbook/profit logic runs in PostgreSQL RPCs & triggers).
 
 _(Any new Edge Functions added in later stages will be listed here with their exact `npx supabase functions deploy <name> --use-api` command.)_
 
@@ -93,6 +100,19 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 6. **Templates & Loyalty (Owner Only):** Open **Templates & Loyalty** → enable Loyalty points (e.g. 1 pt per ৳100, ৳1/pt), edit a WhatsApp template in EN & বাংলা, save → next POS sale earns points and allows redeeming them.
 
 **Cashier View:** 7. Sign in as a **Cashier** → can view/add customers, collect dues in assigned shop, send due reminders & birthday wishes; **Credit Limit** input, **New EMI Plan**, **Delete Customer**, and **Templates & Loyalty** tab are hidden.
+
+### Stage 6 — Money
+
+**Owner View (2FA / AAL2):**
+
+1. **Expenses & Auto Cashbook:** Open **Money & Cashbook → Expenses**, add a custom category (e.g. `Packaging`), record a ৳500 cash expense → confirm Net Profit drops by ৳500 and **Cashbook → Cash in Hand** balance automatically decreases by ৳500 with an immutable ledger row.
+2. **Cashbook Account Transfer:** Open **Cashbook**, transfer ৳1,000 from `Cash in Hand` to `Bank Account` → confirm both balances update atomically with `transfer_out` and `transfer_in` rows.
+3. **Owner Withdrawals Separate from Profit:** Open **Owner Withdrawals**, record a ৳1,000 personal withdrawal → confirm **Cash in Hand** drops by ৳1,000 while **Gross Profit** and **Net Profit** remain completely unchanged!
+4. **Daily Cash Closing & Owner Reopen:** Open **Daily Closing**, enter counted cash for today, click **Close & Lock Day** → shows expected vs counted vs difference and status `closed`. Try closing the same date again → blocked. Click **Reopen**, enter a reason → unlocks cleanly and logs to `audit_log`.
+
+**Manager View:** 5. Sign in as a **Manager** → sees **Expenses** and **Daily Closing** for their assigned shop ONLY; **Cashbook** and **Owner Withdrawals** tabs are hidden, and **Reopen** button is hidden.
+
+**Cashier View:** 6. Sign in as a **Cashier** → **Money & Cashbook** does NOT appear in sidebar or More screen; navigating directly to `/money` redirects to Home.
 
 ---
 

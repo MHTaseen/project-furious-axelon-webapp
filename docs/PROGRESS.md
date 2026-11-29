@@ -129,13 +129,13 @@
 
 ## Stage 6 — Money
 
-- [ ] Database migrations, RPCs & RLS: `expenses`, `expense_categories`, `cash_accounts`, `cash_transactions`, `owner_withdrawals`, `daily_closings`
-- [ ] Expenses tracking per shop with custom categories
-- [ ] Cashbook per shop (Cash, Bank, bKash, Nagad), automatic ledger entries, manual account transfers (owner only)
-- [ ] Owner withdrawals (separate from profit)
-- [ ] Daily cash closing (expected vs counted, locked once closed, logged owner reopen)
-- [ ] Gross and net profit calculations (COGS from `sale_item_costs`, hidden from cashiers)
-- [ ] Stage 6 verification & security checks
+- [x] Database migrations, RPCs & RLS (`0008_stage6_money.sql`, `09_test_stage6_money_security.sql`): `expenses`, `expense_categories`, `cash_accounts`, `cash_transactions`, `owner_withdrawals`, `daily_closings`, automatic triggers from sales/payments/refunds
+- [x] Expenses tracking per shop with custom categories
+- [x] Cashbook per shop (Cash, Bank, bKash, Nagad), automatic ledger entries, manual account transfers (owner only)
+- [x] Owner withdrawals (separate from profit, owner only)
+- [x] Daily cash closing (expected vs counted, locked once closed, logged owner reopen)
+- [x] Gross and net profit calculations (COGS from `sale_item_costs`, hidden from cashiers)
+- [x] Stage 6 automated verification (lint, typecheck, unit tests, build) — live DB apply listed in `docs/FINAL_TEST_CHECKLIST.md`
 
 ---
 
