@@ -47,7 +47,7 @@
 - [x] Staff management Edge Functions (`create-staff`, `update-staff`, `deactivate-staff`, `reset-staff-password`) with `aal2` owner verification
 - [x] Staff management UI screen (owner only) + Security & Shops accent color screen
 - [x] App layout shell (mobile 5-item bottom nav: Home, Sell, Products, Reports, More; desktop left sidebar; shop switcher; per-shop accent color)
-- [ ] Stage 1 live DB verification after owner applies migration, bootstraps owner, deploys Edge Functions, and checks Security Advisor (`01_verify_rls.sql`, authenticated manager/cashier test, Supabase Security Advisor)
+- [x] Stage 1 live DB verification after owner applies migration, bootstraps owner, deploys Edge Functions, and checks Security Advisor (`01_verify_rls.sql`, `02_test_owner_aal1.sql`, `03_test_pin_lockout.sql`, Security Advisor: 0 errors / 7 expected warnings, full browser test passed)
 
 ### Stage 1 Security Check Log (2026-11-29)
 
@@ -61,15 +61,22 @@
 
 ## Stage 2 — Products
 
-- [ ] Database migrations & RLS: categories (with sub-categories), brands, units, custom fields, products, product_variants, `variant_costs` (restricted), combo_items, stock_batches (expiry), serial_numbers, stock_movements (ledger-only enforcement), price_history
-- [ ] Product CRUD with uniform variant model & size/color variant grid (clothing shop)
-- [ ] Shop-specific default fields (Bike: part number, compatible bikes, warranty; Clothing: size, color, fabric) + dynamic custom fields
-- [ ] Product photo upload (jpg/png/webp, max 2 MB, client resize/compress, random names, Storage RLS)
-- [ ] Combos/bundles, serial number tracking, expiry date batches (FEFO), automatic price history
-- [ ] Barcode support: optional field, fast manual search, camera scan (`@zxing/browser`), USB/Bluetooth keyboard scanner detection, Code128 generation (JsBarcode), printable barcode labels (jsPDF)
-- [ ] Bulk Excel import (ExcelJS, downloadable template, preview, row-by-row validation, atomic import) & Excel export
-- [ ] Stock totals, stock valuation (cost hidden from cashiers), low-stock/dead-stock/reorder views
-- [ ] Stage 2 verification & security checks
+- [x] Database migrations & RLS (`0003_stage2_products.sql`): categories (with sub-categories), brands, units, custom fields, products, product_variants, `variant_costs` (restricted from cashiers at DB level), combo_items, stock_batches (expiry), serial_numbers, stock_movements (immutable ledger-only enforcement), price_history (buying hidden from cashiers), explicit least-privilege grants
+- [x] Product CRUD with uniform variant model & Size × Color variant grid (`ProductFormDialog`, `VariantGridHelper`)
+- [x] Shop-specific default fields (Bike: part number, compatible bikes, warranty; Clothing: size, color, fabric) + dynamic custom fields (`CatalogSettingsDialog`)
+- [x] Product photo upload (jpg/png/webp, max 2 MB, client Canvas resize/compress, random UUID names, Storage bucket & RLS)
+- [x] Combos/bundles, serial number tracking, expiry date batches (FEFO), automatic price history & stock ledger (`ProductDetailDialog`)
+- [x] Barcode support: optional field, fast manual search, camera scan (`@zxing/browser`), USB/Bluetooth keyboard scanner detection, Code128 generation (`JsBarcode`), printable barcode labels (`jsPDF`)
+- [x] Bulk Excel import (`ExcelJS`, downloadable template, preview, row-by-row validation, atomic RPC import) & Excel export (buying price hidden from cashiers)
+- [x] Stock totals, stock valuation (`get_shop_stock_summary`, cost hidden from cashiers), low-stock / dead-stock / reorder views
+- [ ] Stage 2 live DB verification after owner runs `0003_stage2_products.sql`, `01_verify_rls.sql`, `04_test_stage2_products_security.sql`, and Security Advisor
+
+### Stage 2 Security Check Log (2026-11-29)
+
+- **Quality gates:** `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test` (26/26 passed), `npm run build` (clean build, 0 warnings).
+- **Secret scan (Section 11.3):** Passed — 0 secret matches in `src/`, `index.html`, and `vercel.json`.
+- **Dependency audit (Section 11.4):** Passed — `npm audit --audit-level=high` reported `0 high/critical vulnerabilities`.
+- **Pending owner DB apply:** Owner to run `0003_stage2_products.sql`, `01_verify_rls.sql`, `04_test_stage2_products_security.sql`, and check Supabase Security Advisor (expected: 0 errors, 13 expected warnings).
 
 ---
 

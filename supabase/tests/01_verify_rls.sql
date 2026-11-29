@@ -95,7 +95,13 @@ BEGIN
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = 'public'
-    AND p.proname IN ('current_user_role', 'is_active_user', 'is_owner', 'has_shop_access');
+    AND p.proname IN (
+      'current_user_role',
+      'is_active_user',
+      'is_owner',
+      'has_shop_access',
+      'is_shop_manager_or_owner'
+    );
 
   IF v_leaked_rls_helpers IS NOT NULL THEN
     RAISE EXCEPTION 'SECURITY FAILURE: Internal RLS helpers found in public schema: %', v_leaked_rls_helpers;
@@ -112,6 +118,19 @@ BEGIN
 
   IF v_exposed_pin_cols IS NOT NULL THEN
     RAISE EXCEPTION 'SECURITY FAILURE: PIN security columns exposed to client roles: %', v_exposed_pin_cols;
+  END IF;
+
+  -- 8. product_variants.stock_qty must NEVER be directly updatable by `authenticated`
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.column_privileges
+    WHERE table_schema = 'public'
+      AND table_name = 'product_variants'
+      AND column_name = 'stock_qty'
+      AND privilege_type = 'UPDATE'
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: product_variants.stock_qty has direct UPDATE privilege granted';
   END IF;
 
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';

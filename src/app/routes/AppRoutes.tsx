@@ -10,6 +10,12 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { LoginPage } from '@/features/auth/components/LoginPage';
 import { MfaGatePage } from '@/features/auth/components/MfaGatePage';
 
+const ProductsPage = React.lazy(() =>
+  import('@/features/products/ProductsPage').then((m) => ({
+    default: m.ProductsPage,
+  })),
+);
+
 const SecuritySettingsPage = React.lazy(() =>
   import('@/features/settings/SecuritySettingsPage').then((m) => ({
     default: m.SecuritySettingsPage,
@@ -67,10 +73,7 @@ export function AppRoutes() {
             path="/sell"
             element={<UpcomingStagePage titleKey="nav.sell" stageLabel="Stage 4" />}
           />
-          <Route
-            path="/products"
-            element={<UpcomingStagePage titleKey="nav.products" stageLabel="Stage 2" />}
-          />
+          <Route path="/products" element={<ProductsPage />} />
           <Route
             path="/reports"
             element={<UpcomingStagePage titleKey="nav.reports" stageLabel="Stage 7" />}

@@ -105,6 +105,37 @@ This document records architectural, tooling, security, and implementation decis
 - **Decision:** Added `pin_failed_attempts` and `pin_locked_until` on `public.profiles` (explicitly revoked from `SELECT`/`UPDATE` for `PUBLIC`, `anon`, and `authenticated`, and stripped from `audit_log`). `verify_app_pin` uses `FOR UPDATE` row locking on `WHERE id = auth.uid()`, increments failed attempts on any mismatch, locks PIN unlock for **15 minutes** on the 5th failed attempt, rejects all attempts (even the correct PIN) during lockout, and resets the counter on valid PIN unlock or `set_app_pin`. `has_app_pin()` returns `false` while locked so `LockScreen` immediately forces full password unlock without revealing PIN existence for any other user.
 - **Reason:** Eliminates online brute-force attacks against 4–6 digit PINs while keeping UX smooth for legitimate users.
 
+---
+
+## Stage 2 — Products
+
+### D-015: Database-Level Cost Isolation & Ledger-Only Stock Enforcement
+
+- **Context:** Section 5.2 rules 3 and 5 require buying/cost prices to be hidden from cashiers at the database level and stock quantities to change ONLY through `stock_movements`.
+- **Decision:**
+  - `public.variant_costs` has RLS policies allowing ONLY `private.is_shop_manager_or_owner(shop_id)` (owner `aal2` or assigned shop manager). Cashiers receive 0 rows and cannot write.
+  - `public.price_history` RLS allows cashiers ONLY rows where `price_type <> 'buying'`.
+  - `public.get_shop_stock_summary()` returns `NULL` for `total_cost_value` when the caller is not `private.is_shop_manager_or_owner(shop_id)`.
+  - `product_variants.stock_qty` is omitted from `GRANT UPDATE (...) TO authenticated` AND guarded by a `BEFORE UPDATE` trigger (`block_direct_stock_qty_update`) that rejects any change unless `app.stock_ledger_write = 'true'` is set inside the `stock_movements` `BEFORE INSERT` ledger trigger. `stock_movements` itself is append-only (`prevent_stock_movements_mutation`).
+- **Reason:** Even a direct API call from a compromised cashier browser cannot read cost prices or tamper with stock quantities.
+
+### D-016: Stage 2 Intentional `public` RPCs (Expected Security Advisor Warnings)
+
+- **Context:** In addition to the 6 Stage 1 intentional RPCs (`D-013`), Stage 2 adds 6 intentional `public` `SECURITY DEFINER` RPCs (with `SET search_path = ''`, revoked from `PUBLIC`/`anon`, granted only to `authenticated`):
+  1. `public.save_product_with_variants(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`.
+  2. `public.adjust_stock(...)` — requires `private.is_shop_manager_or_owner(shop_id)`.
+  3. `public.bulk_import_products(p_shop_id uuid, p_items jsonb)` — atomic all-or-nothing import; requires `private.is_shop_manager_or_owner(p_shop_id)`.
+  4. `public.soft_delete_product(p_product_id uuid)` — requires `private.is_owner_aal2()`.
+  5. `public.restore_product(p_product_id uuid)` — requires `private.is_owner_aal2()`.
+  6. `public.get_shop_stock_summary(p_shop_id uuid)` — requires `private.has_shop_access(p_shop_id)` (or `private.is_owner_aal2()` for combined totals) and returns `NULL` for `total_cost_value` for cashiers.
+- **Reason:** All multi-table writes, stock ledger movements, and cost-filtered aggregations execute atomically server-side. Expected Security Advisor warnings after `0003`: 0 errors, 13 expected warnings (1 Pro-only leaked password + 12 intentional `public` RPCs).
+
+### D-017: Product Photos Storage Bucket (`product-photos`)
+
+- **Context:** Section 5.3 rule 6 requires images only (`jpg`/`png`/`webp`), max 2 MB, resized/compressed in browser, random filenames, and upload restricted to owner/manager.
+- **Decision:** Configured `product-photos` bucket (`file_size_limit = 2097152`, `allowed_mime_types = ['image/jpeg','image/png','image/webp']`, public read for Stage 9 catalog display) with `storage.objects` RLS requiring `private.is_shop_manager_or_owner(folder_shop_id)` for INSERT/UPDATE and `private.is_owner_aal2()` for DELETE. Client compresses via Canvas to `.webp` with `crypto.randomUUID()` names.
+- **Reason:** Enforces file type, size, and shop-scoped role restrictions on both client and Supabase Storage server.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

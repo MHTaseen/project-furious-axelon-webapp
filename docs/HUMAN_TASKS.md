@@ -19,9 +19,30 @@ These are tasks that only **you** (the store owner) can do because they require 
 
 ---
 
-## Stage 1 — Database Setup, Single Owner Account & Edge Functions
+## Stage 1 — Database Setup, Single Owner Account & Edge Functions (COMPLETED ✅)
 
-Follow these steps in order **before** testing Stage 1 in the browser.
+- [x] Applied `0001_stage1_foundation.sql` and `0002_security_hardening.sql`
+- [x] Passed `01_verify_rls.sql`, `02_test_owner_aal1.sql`, and `03_test_pin_lockout.sql`
+- [x] Bootstrapped single owner (`owner`) and confirmed second bootstrap aborts
+- [x] Deployed all 4 Staff Edge Functions (`--use-api`)
+- [x] Confirmed Supabase Security Advisor: 0 errors, 7 expected warnings
+- [x] Passed full Stage 1 browser verification
+
+---
+
+## Stage 2 — Products Migration & Security Verification
+
+Run these SQL files in **Supabase Dashboard → SQL Editor** in this **exact order**:
+
+1. **`supabase/migrations/0003_stage2_products.sql`** — creates all Stage 2 product, variant, restricted cost, combo, expiry batch, serial number, stock ledger, and price history tables, RLS policies, grants, `product-photos` storage bucket + policies, and default units/custom fields. Confirm **Success**.
+2. **`supabase/tests/01_verify_rls.sql`** — verifies EVERY table in `public` has RLS + policies, zero `anon` grants, `private` helpers stay in `private`, `product_variants.stock_qty` cannot be directly updated, hidden PIN columns, explicit `search_path`, and zero `PUBLIC`/`anon` function `EXECUTE`. Confirm **Success**.
+3. **`supabase/tests/04_test_stage2_products_security.sql`** — verifies cashier cost isolation (`variant_costs` = 0 rows, `buying` price history = 0 rows, `total_cost_value` = NULL), manager shop isolation & no delete, `aal1` owner isolation, ledger-only stock updates, and owner-only soft-delete/restore (rolls back all test data cleanly). Confirm **Success**.
+4. **Check Supabase Security Advisor** (Advisors → Security Advisor → **Refresh**):
+   - Expected: **0 errors** and **13 expected warnings** (1 Pro-only leaked-password + 12 intentional `public` RPCs documented in `docs/DECISIONS.md` D-013 and D-016). Paste any unexpected warning/error here so we can fix it immediately.
+
+---
+
+## Archive: Stage 1 Detailed Steps (Reference)
 
 ### Step 1: Run the Stage 1 database migration in Supabase
 

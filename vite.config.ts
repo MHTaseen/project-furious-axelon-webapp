@@ -11,6 +11,8 @@ export default defineConfig({
     },
   },
   build: {
+    // Lazy-loaded ExcelJS chunk is ~930 kB upstream and never downloaded on initial page load
+    chunkSizeWarningLimit: 1000,
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -28,6 +30,9 @@ export default defineConfig({
               name: 'vendor-ui',
               test: /[\\/]node_modules[\\/](@radix-ui|lucide-react|i18next|react-i18next)[\\/]/,
             },
+            { name: 'vendor-exceljs', test: /[\\/]node_modules[\\/]exceljs[\\/]/ },
+            { name: 'vendor-pdf', test: /[\\/]node_modules[\\/](jspdf|jspdf-autotable)[\\/]/ },
+            { name: 'vendor-barcode', test: /[\\/]node_modules[\\/](jsbarcode|@zxing)[\\/]/ },
           ],
         },
       },
