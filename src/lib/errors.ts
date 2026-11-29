@@ -175,6 +175,23 @@ export function mapDatabaseError(
     return t('errors.serialNotAvailable');
   }
 
+  const custDueMatch = raw.match(/Payment exceeds customer due balance \(due:\s*([0-9.-]+)/i);
+  if (custDueMatch) {
+    return t('errors.customerPaymentExceedsDue', { due: formatBDT(custDueMatch[1] ?? '0') });
+  }
+
+  if (/This customer has no due balance in this shop/i.test(raw)) {
+    return t('errors.customerNoDue');
+  }
+
+  if (/Cannot delete a customer with an unsettled due balance/i.test(raw)) {
+    return t('errors.customerHasDueCannotDelete');
+  }
+
+  if (/Payment exceeds remaining installment amount/i.test(raw)) {
+    return t('errors.installmentOverpayment');
+  }
+
   if (/categories_unique_name_idx/i.test(raw)) {
     return t('errors.duplicateCategory');
   }

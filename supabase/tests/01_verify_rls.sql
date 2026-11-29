@@ -217,6 +217,23 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Stage 4 financial/COGS table has direct write privilege granted';
   END IF;
 
+  -- 14. Stage 5 financial/EMI/loyalty tables must be SELECT-only for client roles
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'customer_payments',
+        'loyalty_transactions',
+        'installment_plans',
+        'installments'
+      )
+      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Stage 5 financial/EMI table has direct write privilege granted';
+  END IF;
+
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
 END
 $$;

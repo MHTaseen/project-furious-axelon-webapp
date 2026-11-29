@@ -209,6 +209,18 @@ This document records architectural, tooling, security, and implementation decis
   - `create_sale` enforces `client_uuid` idempotency, ignores client prices, auto-applies active seasonal offers, enforces role discount caps, deducts standard & combo component stock + FEFO batches + serials, snapshots COGS into restricted `sale_item_costs`, enforces customer credit limits (with owner `aal2` override), and supports offline negative-stock flagging (`needs_review = true`).
   - Expected Supabase Security Advisor warnings after `0006`: **0 errors, 26 expected warnings** (1 Pro-only leaked password + 25 intentional `public` RPCs across Stages 1–4).
 
+---
+
+## Stage 5 — Customers & WhatsApp
+
+### D-025: Stage 5 Due Collections, Installments (EMI), Loyalty & Free Click-to-Chat WhatsApp
+
+- **Context:** Sections 7.5 & 7.6 require shared customer management across shops, per-shop & combined dues, customer statements, due collections, EMI schedules, loyalty configuration, and 100% free WhatsApp click-to-chat (`https://wa.me/...`) templates.
+- **Decision:**
+  - Added `customer_payments`, `loyalty_transactions`, `installment_plans`, `installments`, and seeded bilingual `whatsapp_templates` in `0007_stage5_customers_whatsapp.sql`.
+  - Added 4 intentional `public` `SECURITY DEFINER` RPCs (`collect_customer_payment`, `create_installment_plan`, `pay_installment`, `soft_delete_customer`).
+  - Expected Supabase Security Advisor warnings after `0007`: **0 errors, 30 expected warnings** (1 Pro-only leaked password + 29 intentional `public` RPCs across Stages 1–5).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

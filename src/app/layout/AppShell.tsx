@@ -3,6 +3,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  Contact,
   Home,
   Languages,
   Lock,
@@ -193,6 +194,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </NavLink>
               );
             })}
+
+            <NavLink
+              to="/customers"
+              className={({ isActive }) =>
+                cn(
+                  'flex min-h-11 items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
+                  isActive
+                    ? 'bg-accent text-foreground font-semibold'
+                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                )
+              }
+            >
+              <Contact className="size-5 shrink-0" aria-hidden="true" />
+              <span>{t('nav.customers')}</span>
+            </NavLink>
 
             {canManage ? (
               <NavLink

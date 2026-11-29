@@ -23,7 +23,13 @@ Open **Supabase Dashboard → SQL Editor → New query**, paste each file in the
 5. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
 6. `supabase/tests/07_test_stage4_selling_security.sql` — Self-cleaning Stage 4 security & math test (rolls back cleanly).
 
-_(Subsequent stages 0007–0010 will be appended here as each stage is completed.)_
+### Stage 5 — Customers & WhatsApp
+
+7. `supabase/migrations/0007_stage5_customers_whatsapp.sql` — `customer_payments`, `loyalty_transactions`, `installment_plans`, `installments`, bilingual `whatsapp_templates`, RLS, and 4 atomic RPCs.
+8. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
+9. `supabase/tests/08_test_stage5_customers_security.sql` — Self-cleaning Stage 5 security & math test (rolls back cleanly).
+
+_(Subsequent stages 0008–0010 will be appended here as each stage is completed.)_
 
 ---
 
@@ -33,6 +39,7 @@ Run from PowerShell inside `E:\Project Furious Axelon Webapp`:
 
 - **Stage 3:** None needed (all Stage 3 business logic runs in PostgreSQL RPCs).
 - **Stage 4:** None needed (all Stage 4 POS logic runs in PostgreSQL RPCs).
+- **Stage 5:** None needed (all Stage 5 customer/EMI/template logic runs in PostgreSQL RPCs & RLS).
 
 _(Any new Edge Functions added in later stages will be listed here with their exact `npx supabase functions deploy <name> --use-api` command.)_
 
@@ -73,6 +80,19 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 7. **Quotations:** Open **Quotations → New Quotation**, add items, save → download PDF / send via WhatsApp → click **Convert to Sale** → loads directly into POS cart and marks quotation **Converted** once charged.
 
 **Cashier View:** 8. Sign in as a **Cashier** → can sell in assigned shop, quick-add a retail customer, hold/resume bills, and create quotations. 9. Try entering a manual discount above `cashier_max_discount_percent` (e.g. 20%) → rejected with plain-language role-limit error. 10. Open **Sales & Returns** → sees ONLY their own sales from today; **Return**, **Exchange**, and **Offers & Vouchers** tab are hidden.
+
+### Stage 5 — Customers & WhatsApp
+
+**Owner & Manager View:**
+
+1. **Shared Directory & Credit Limit:** Open **Customers & WhatsApp → Add Customer**, enter name, BD phone, birthday (set to today to test birthday wish), wholesale/retail, and credit limit → saves and is visible across both shops.
+2. **Collect Due & Statement:** For a customer with due, click **Collect Due**, try entering more than due → blocked with plain error. Enter valid partial amount via bKash → due decreases immediately. Click **Statement** → shows favorite items, chronological ledger, downloads Statement PDF, and opens WhatsApp summary.
+3. **Due Reminders:** Open **Due Reminders** tab → lists customers with dues sorted highest first → tap **Send Reminder** → opens prefilled WhatsApp link using the English/Bangla template.
+4. **Installments (EMI):** Open **Installments (EMI) → New EMI Plan**, pick customer, total ৳10,000, down payment ৳2,000, 4 monthly installments → generates 4 scheduled installments of ৳2,000; tap **Mark Paid** on #1 (updates to Paid) and tap **WA** on #2 (opens prefilled installment reminder).
+5. **Birthdays & Broadcast:** Open **Birthdays & Broadcast** → confirms today's birthday shows with one-tap **Send Wish**. Type an offer message under **Offer Broadcast Helper**, select audience, tap **Open WhatsApp** then **Next** to step through customers one by one.
+6. **Templates & Loyalty (Owner Only):** Open **Templates & Loyalty** → enable Loyalty points (e.g. 1 pt per ৳100, ৳1/pt), edit a WhatsApp template in EN & বাংলা, save → next POS sale earns points and allows redeeming them.
+
+**Cashier View:** 7. Sign in as a **Cashier** → can view/add customers, collect dues in assigned shop, send due reminders & birthday wishes; **Credit Limit** input, **New EMI Plan**, **Delete Customer**, and **Templates & Loyalty** tab are hidden.
 
 ---
 

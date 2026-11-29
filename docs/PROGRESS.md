@@ -117,13 +117,13 @@
 
 ## Stage 5 — Customers & WhatsApp
 
-- [ ] Database migrations, RPCs & RLS: `customers`, `installment_plans`, `installments`, `loyalty_transactions`, `whatsapp_templates`, `collect_payment` RPC
-- [ ] Shared customer directory across shops (unique BD phone, retail/wholesale, credit limit, birthday, custom fields)
-- [ ] Per-shop & total dues, customer ledger/statement (PDF + WhatsApp), collect due flow
-- [ ] Loyalty points earn/redeem rules & balance tracking
-- [ ] Installment (EMI) sales, schedule tracking, overdue status, reminders
-- [ ] Editable English/Bangla WhatsApp templates, due reminder list, birthdays widget/screen, offer broadcast helper
-- [ ] Stage 5 verification & security checks
+- [x] Database migrations, RPCs & RLS (`0007_stage5_customers_whatsapp.sql`, `08_test_stage5_customers_security.sql`): `customer_payments`, `installment_plans`, `installments`, `loyalty_transactions`, `whatsapp_templates`, `collect_customer_payment`, `create_installment_plan`, `pay_installment`, `soft_delete_customer`
+- [x] Shared customer directory across shops (unique BD phone, retail/wholesale, credit limit guarded from cashiers, birthday, notes)
+- [x] Per-shop & total dues, customer ledger/statement (PDF + WhatsApp), favorite items, collect due flow
+- [x] Loyalty points earn/redeem configuration & balance tracking
+- [x] Installment (EMI) plans, schedule tracking, overdue badges, one-tap WhatsApp reminders
+- [x] Editable English/Bangla WhatsApp templates, due reminder list, birthdays widget/screen, honest one-by-one offer broadcast helper
+- [x] Stage 5 automated verification (lint, typecheck, unit tests, build) — live DB apply listed in `docs/FINAL_TEST_CHECKLIST.md`
 
 ---
 

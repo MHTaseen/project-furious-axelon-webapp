@@ -28,6 +28,12 @@ const PurchasesPage = React.lazy(() =>
   })),
 );
 
+const CustomersPage = React.lazy(() =>
+  import('@/features/customers/CustomersPage').then((m) => ({
+    default: m.CustomersPage,
+  })),
+);
+
 const SecuritySettingsPage = React.lazy(() =>
   import('@/features/settings/SecuritySettingsPage').then((m) => ({
     default: m.SecuritySettingsPage,
@@ -84,6 +90,7 @@ export function AppRoutes() {
           <Route path="/" element={<HomePage />} />
           <Route path="/sell" element={<SellPage />} />
           <Route path="/products" element={<ProductsPage />} />
+          <Route path="/customers" element={<CustomersPage />} />
           <Route
             path="/purchases"
             element={canManage ? <PurchasesPage /> : <Navigate to="/" replace />}

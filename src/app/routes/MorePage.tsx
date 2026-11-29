@@ -1,4 +1,4 @@
-import { ChevronRight, Lock, LogOut, Shield, Truck, Users } from 'lucide-react';
+import { ChevronRight, Contact, Lock, LogOut, Shield, Truck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -23,6 +23,20 @@ export function MorePage() {
 
       <Card>
         <CardContent className="divide-border divide-y p-2">
+          <Link
+            to="/customers"
+            className="hover:bg-accent flex min-h-14 items-center justify-between gap-3 rounded-lg px-4 py-3 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <Contact className="text-primary size-5" aria-hidden="true" />
+              <div>
+                <p className="font-medium">{t('nav.customers')}</p>
+                <p className="text-muted-foreground text-xs">{t('customers.menuSubtitle')}</p>
+              </div>
+            </div>
+            <ChevronRight className="text-muted-foreground size-5" aria-hidden="true" />
+          </Link>
+
           {canManage ? (
             <Link
               to="/purchases"

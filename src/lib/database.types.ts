@@ -701,6 +701,92 @@ export type QuotationItemRow = {
   created_by: string | null;
 };
 
+export type CustomerPaymentRow = {
+  id: string;
+  shop_id: string;
+  customer_id: string;
+  sale_id: string | null;
+  receipt_number: string;
+  payment_date: string;
+  amount: number;
+  payment_method: PaymentMethod;
+  reference_no: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type LoyaltyTransactionRow = {
+  id: string;
+  shop_id: string | null;
+  customer_id: string;
+  sale_id: string | null;
+  points_change: number;
+  points_after: number;
+  reason: string;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type InstallmentPlanRow = {
+  id: string;
+  shop_id: string;
+  customer_id: string;
+  sale_id: string | null;
+  plan_number: string;
+  total_amount: number;
+  down_payment: number;
+  financed_amount: number;
+  num_installments: number;
+  installment_amount: number;
+  frequency: 'weekly' | 'monthly';
+  start_date: string;
+  status: 'active' | 'completed' | 'cancelled';
+  note: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type InstallmentRow = {
+  id: string;
+  shop_id: string;
+  plan_id: string;
+  installment_no: number;
+  due_date: string;
+  amount_due: number;
+  amount_paid: number;
+  paid_date: string | null;
+  payment_method: PaymentMethod | null;
+  reference_no: string;
+  status: 'pending' | 'partial' | 'paid';
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type WhatsappTemplateKey =
+  | 'invoice'
+  | 'due_reminder'
+  | 'installment_reminder'
+  | 'offer_broadcast'
+  | 'birthday_wish'
+  | 'quotation'
+  | 'purchase_order'
+  | 'customer_statement';
+
+export type WhatsappTemplateRow = {
+  id: string;
+  template_key: WhatsappTemplateKey;
+  title: string;
+  body_en: string;
+  body_bn: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -781,6 +867,9 @@ export type Database = {
           expiry_alert_days?: number;
           auto_lock_minutes?: number;
           default_language?: 'en' | 'bn';
+          loyalty_enabled?: boolean;
+          loyalty_earn_per_100?: number;
+          loyalty_point_value?: number;
         };
         Relationships: [];
       };
@@ -1493,6 +1582,86 @@ export type Database = {
         };
         Relationships: [];
       };
+      customer_payments: {
+        Row: CustomerPaymentRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          customer_id: string;
+          receipt_number: string;
+          amount: number;
+          created_by?: string | null;
+        };
+        Update: {
+          note?: string;
+        };
+        Relationships: [];
+      };
+      loyalty_transactions: {
+        Row: LoyaltyTransactionRow;
+        Insert: {
+          id?: string;
+          customer_id: string;
+          points_change: number;
+          points_after: number;
+          created_by?: string | null;
+        };
+        Update: {
+          reason?: string;
+        };
+        Relationships: [];
+      };
+      installment_plans: {
+        Row: InstallmentPlanRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          customer_id: string;
+          plan_number: string;
+          total_amount: number;
+          financed_amount: number;
+          num_installments: number;
+          installment_amount: number;
+          created_by?: string | null;
+        };
+        Update: {
+          status?: 'active' | 'completed' | 'cancelled';
+        };
+        Relationships: [];
+      };
+      installments: {
+        Row: InstallmentRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          plan_id: string;
+          installment_no: number;
+          due_date: string;
+          amount_due: number;
+          created_by?: string | null;
+        };
+        Update: {
+          status?: 'pending' | 'partial' | 'paid';
+        };
+        Relationships: [];
+      };
+      whatsapp_templates: {
+        Row: WhatsappTemplateRow;
+        Insert: {
+          id?: string;
+          template_key: WhatsappTemplateKey;
+          title: string;
+          body_en: string;
+          body_bn: string;
+        };
+        Update: {
+          title?: string;
+          body_en?: string;
+          body_bn?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -1635,6 +1804,38 @@ export type Database = {
       create_gift_voucher: {
         Args: { p_payload: Json };
         Returns: string;
+      };
+      collect_customer_payment: {
+        Args: {
+          p_shop_id: string;
+          p_customer_id: string;
+          p_amount: number;
+          p_payment_method?: string;
+          p_payment_date?: string | null;
+          p_sale_id?: string | null;
+          p_reference_no?: string;
+          p_note?: string;
+        };
+        Returns: string;
+      };
+      create_installment_plan: {
+        Args: { p_payload: Json };
+        Returns: string;
+      };
+      pay_installment: {
+        Args: {
+          p_shop_id: string;
+          p_installment_id: string;
+          p_amount: number;
+          p_payment_method?: string;
+          p_payment_date?: string | null;
+          p_reference_no?: string;
+        };
+        Returns: string;
+      };
+      soft_delete_customer: {
+        Args: { p_customer_id: string };
+        Returns: undefined;
       };
     };
     Enums: {
