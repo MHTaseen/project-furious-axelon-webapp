@@ -78,8 +78,42 @@ export function mapDatabaseError(
     return t('errors.paidExceedsTotal', { total: formatBDT(paidTotalMatch[1] ?? '0') });
   }
 
-  if (/Cannot delete a supplier with an unpaid balance/i.test(raw)) {
+  if (/Cannot delete a supplier with an (unpaid|unsettled) balance/i.test(raw)) {
     return t('errors.supplierHasUnpaidBalance');
+  }
+
+  if (/No due balance to pay for this supplier/i.test(raw)) {
+    return t('errors.supplierNoDueToPay');
+  }
+
+  // Return quantity exceeds purchased quantity (purchased: 10.000, already returned: 3.000, requested: 8.000)
+  const returnCapMatch = raw.match(
+    /Return quantity exceeds purchased quantity \(purchased:\s*([0-9.-]+),\s*already returned:\s*([0-9.-]+)/i,
+  );
+  if (returnCapMatch) {
+    const purchased = formatQty(returnCapMatch[1] ?? '0');
+    const alreadyReturned = formatQty(returnCapMatch[2] ?? '0');
+    return t('errors.returnExceedsPurchased', { purchased, alreadyReturned });
+  }
+
+  if (/This product is not part of the selected purchase/i.test(raw)) {
+    return t('errors.returnVariantNotInPurchase');
+  }
+
+  if (/Purchase not found for this supplier in this shop/i.test(raw)) {
+    return t('errors.purchaseNotFoundForSupplier');
+  }
+
+  if (/Purchase order belongs to a different supplier/i.test(raw)) {
+    return t('errors.poWrongSupplier');
+  }
+
+  if (/Cannot receive a cancelled purchase order/i.test(raw)) {
+    return t('errors.poCancelled');
+  }
+
+  if (/This purchase order has already been received/i.test(raw)) {
+    return t('errors.poAlreadyReceived');
   }
 
   if (/Choose two different shops for stock transfer/i.test(raw)) {

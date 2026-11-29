@@ -124,6 +124,21 @@ describe('Stage 3 purchases schemas and helpers', () => {
 
     const rows = buildSupplierStatementRows(purchases, payments, returns);
     expect(rows.map((r) => r.runningBalance)).toEqual([10000, 6000, 3500, 3000]);
+
+    // When a return exceeds remaining due, running balance goes negative (supplier owes us credit)
+    const firstPayment = payments[0];
+    if (!firstPayment) throw new Error('expected test payment');
+    const creditRows = buildSupplierStatementRows(
+      purchases,
+      [
+        {
+          ...firstPayment,
+          amount: 10000,
+        },
+      ],
+      returns,
+    );
+    expect(creditRows.map((r) => r.runningBalance)).toEqual([10000, 0, -500]);
   });
 
   it('builds a clean WhatsApp click-to-chat URL for purchase orders', () => {

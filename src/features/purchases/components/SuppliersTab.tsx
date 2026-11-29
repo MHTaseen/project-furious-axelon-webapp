@@ -296,13 +296,23 @@ function SupplierStatementDialog({
 
   if (!supplier) return null;
 
+  const currentBal = Number(supplier.balance);
+
   return (
     <Dialog open={true} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('suppliers.statementTitle', { name: supplier.name })}</DialogTitle>
           <DialogDescription>
-            {t('suppliers.currentDueLabel')}: <strong>{formatBDT(supplier.balance)}</strong>
+            {currentBal < 0 ? (
+              <strong className="text-emerald-700 dark:text-emerald-400">
+                {t('suppliers.supplierOwesYou', { amount: formatBDT(Math.abs(currentBal)) })}
+              </strong>
+            ) : (
+              <>
+                {t('suppliers.currentDueLabel')}: <strong>{formatBDT(currentBal)}</strong>
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -351,7 +361,13 @@ function SupplierStatementDialog({
                       {row.credit > 0 ? formatBDT(row.credit) : '—'}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums">
-                      {formatBDT(row.runningBalance)}
+                      {row.runningBalance < 0 ? (
+                        <span className="text-emerald-700 dark:text-emerald-400">
+                          {t('suppliers.creditShort')}: {formatBDT(Math.abs(row.runningBalance))}
+                        </span>
+                      ) : (
+                        formatBDT(row.runningBalance)
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -412,7 +428,12 @@ export function SuppliersTab({
   const [busyDelete, setBusyDelete] = React.useState(false);
 
   const totalDue = React.useMemo(
-    () => suppliers.reduce((sum, s) => sum + Number(s.balance), 0),
+    () => suppliers.reduce((sum, s) => sum + Math.max(0, Number(s.balance)), 0),
+    [suppliers],
+  );
+
+  const totalCredit = React.useMemo(
+    () => suppliers.reduce((sum, s) => sum + Math.max(0, -Number(s.balance)), 0),
     [suppliers],
   );
 
@@ -465,6 +486,11 @@ export function SuppliersTab({
             <p className="mt-1 text-2xl font-bold text-amber-700 tabular-nums dark:text-amber-400">
               {formatBDT(totalDue)}
             </p>
+            {totalCredit > 0 ? (
+              <p className="mt-1 text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
+                {t('suppliers.supplierOwesYou', { amount: formatBDT(totalCredit) })}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -509,17 +535,21 @@ export function SuppliersTab({
       ) : (
         <div className="space-y-3">
           {filtered.map((supplier) => {
-            const hasDue = Number(supplier.balance) > 0;
+            const bal = Number(supplier.balance);
+            const hasDue = bal > 0;
+            const hasCredit = bal < 0;
             return (
               <Card key={supplier.id}>
                 <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-base font-semibold">{supplier.name}</p>
-                      <Badge variant={hasDue ? 'warning' : 'success'}>
+                      <Badge variant={hasDue ? 'warning' : hasCredit ? 'default' : 'success'}>
                         {hasDue
-                          ? `${t('suppliers.dueShort')}: ${formatBDT(supplier.balance)}`
-                          : t('suppliers.settled')}
+                          ? `${t('suppliers.dueShort')}: ${formatBDT(bal)}`
+                          : hasCredit
+                            ? t('suppliers.supplierOwesYou', { amount: formatBDT(Math.abs(bal)) })
+                            : t('suppliers.settled')}
                       </Badge>
                     </div>
                     <p className="text-muted-foreground text-sm">

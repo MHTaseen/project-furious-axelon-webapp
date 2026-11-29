@@ -1087,7 +1087,6 @@ export type Database = {
           p_supplier_id: string;
           p_variant_id: string;
           p_quantity: number;
-          p_unit_cost: number;
           p_reason: string;
           p_return_date?: string | null;
           p_purchase_id?: string | null;

@@ -50,6 +50,7 @@ function ReturnToSupplierDialog({
   shopId,
   suppliers,
   variants,
+  purchases,
   onSaved,
 }: {
   open: boolean;
@@ -57,6 +58,7 @@ function ReturnToSupplierDialog({
   shopId: string;
   suppliers: SupplierRow[];
   variants: VariantPickerOption[];
+  purchases: PurchaseWithDetails[];
   onSaved: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -71,16 +73,42 @@ function ReturnToSupplierDialog({
     resolver: zodResolver(purchaseReturnSchema),
     defaultValues: {
       supplier_id: suppliers[0]?.id ?? '',
+      purchase_id: '',
       variant_id: variants[0]?.variantId ?? '',
       quantity: 1,
-      unit_cost: variants[0]?.buyingPrice ?? 0,
       return_date: getDhakaISODate(),
       reason: '',
     },
   });
 
+  const selectedSupplierId = useWatch({ control: form.control, name: 'supplier_id' });
+  const selectedPurchaseId = useWatch({ control: form.control, name: 'purchase_id' });
   const selectedVariantId = useWatch({ control: form.control, name: 'variant_id' });
+  const watchedQty = Number(useWatch({ control: form.control, name: 'quantity' }) ?? 0);
   const selectedVariant = variantById.get(selectedVariantId ?? '');
+
+  const matchingPurchases = React.useMemo(() => {
+    if (!selectedSupplierId || !selectedVariantId) return [];
+    return purchases.filter(
+      (p) =>
+        p.supplier_id === selectedSupplierId &&
+        p.items.some((item) => item.variant_id === selectedVariantId),
+    );
+  }, [purchases, selectedSupplierId, selectedVariantId]);
+
+  const effectiveUnitCost = React.useMemo(() => {
+    if (selectedPurchaseId) {
+      const matchedPurchase = matchingPurchases.find((p) => p.id === selectedPurchaseId);
+      const matchedLine = matchedPurchase?.items.find((i) => i.variant_id === selectedVariantId);
+      if (matchedLine) return Number(matchedLine.unit_cost);
+    }
+    return selectedVariant?.buyingPrice ?? 0;
+  }, [matchingPurchases, selectedPurchaseId, selectedVariant, selectedVariantId]);
+
+  const estimatedTotal =
+    Number.isFinite(watchedQty) && watchedQty > 0
+      ? Math.round(watchedQty * effectiveUnitCost * 100) / 100
+      : 0;
 
   const onSubmit = async (values: PurchaseReturnFormValues) => {
     try {
@@ -110,7 +138,11 @@ function ReturnToSupplierDialog({
             <select
               id="ret-sup"
               className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
-              {...form.register('supplier_id')}
+              value={selectedSupplierId ?? ''}
+              onChange={(e) => {
+                form.setValue('supplier_id', e.target.value, { shouldDirty: true });
+                form.setValue('purchase_id', '');
+              }}
             >
               <option value="">{t('purchases.selectSupplier')}</option>
               {suppliers.map((s) => (
@@ -128,12 +160,8 @@ function ReturnToSupplierDialog({
               className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
               value={selectedVariantId ?? ''}
               onChange={(e) => {
-                const nextId = e.target.value;
-                form.setValue('variant_id', nextId, { shouldDirty: true });
-                const match = variantById.get(nextId);
-                if (match) {
-                  form.setValue('unit_cost', match.buyingPrice, { shouldDirty: true });
-                }
+                form.setValue('variant_id', e.target.value, { shouldDirty: true });
+                form.setValue('purchase_id', '');
               }}
             >
               <option value="">{t('purchases.selectProduct')}</option>
@@ -145,7 +173,27 @@ function ReturnToSupplierDialog({
             </select>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="ret-pur">{t('purchases.linkedPurchaseOptional')}</Label>
+            <select
+              id="ret-pur"
+              className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-sm"
+              {...form.register('purchase_id')}
+            >
+              <option value="">{t('purchases.noLinkedPurchaseOption')}</option>
+              {matchingPurchases.map((p) => {
+                const line = p.items.find((i) => i.variant_id === selectedVariantId);
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.purchase_number} ({p.purchase_date}) · {formatQty(line?.quantity ?? 0)} ×{' '}
+                    {formatBDT(line?.unit_cost ?? 0)}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="ret-qty">{t('purchases.quantity')} *</Label>
               <Input
@@ -157,18 +205,19 @@ function ReturnToSupplierDialog({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="ret-cost">{t('products.buyingPrice')} *</Label>
-              <Input
-                id="ret-cost"
-                type="number"
-                min={0}
-                step="0.01"
-                {...form.register('unit_cost')}
-              />
-            </div>
-            <div className="space-y-1.5">
               <Label htmlFor="ret-date">{t('purchases.date')} *</Label>
               <Input id="ret-date" type="date" {...form.register('return_date')} />
+            </div>
+          </div>
+
+          <div className="bg-muted/40 border-border flex items-center justify-between rounded-xl border p-3 text-sm">
+            <div>
+              <p className="text-muted-foreground text-xs">{t('purchases.returnUnitCostAuto')}</p>
+              <p className="font-semibold tabular-nums">{formatBDT(effectiveUnitCost)}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-muted-foreground text-xs">{t('purchases.returnCreditTotal')}</p>
+              <p className="font-bold tabular-nums">{formatBDT(estimatedTotal)}</p>
             </div>
           </div>
 
@@ -375,6 +424,7 @@ export function PurchasesTab({
         shopId={shopId}
         suppliers={suppliers}
         variants={variants}
+        purchases={purchases}
         onSaved={onChanged}
       />
     </div>

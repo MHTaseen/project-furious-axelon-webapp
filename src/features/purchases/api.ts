@@ -329,10 +329,9 @@ export async function returnPurchaseToSupplier(
     p_supplier_id: values.supplier_id,
     p_variant_id: values.variant_id,
     p_quantity: values.quantity,
-    p_unit_cost: values.unit_cost,
     p_reason: values.reason,
     p_return_date: values.return_date,
-    p_purchase_id: null,
+    p_purchase_id: values.purchase_id ? values.purchase_id : null,
   });
   if (error) throw error;
   return data as string;

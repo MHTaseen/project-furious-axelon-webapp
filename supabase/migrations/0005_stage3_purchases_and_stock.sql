@@ -104,8 +104,7 @@ CREATE TABLE public.suppliers (
   created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   CONSTRAINT suppliers_shop_id_id_unique UNIQUE (shop_id, id),
   CONSTRAINT suppliers_name_not_empty CHECK (char_length(trim(name)) >= 1),
-  CONSTRAINT suppliers_phone_bd_format CHECK (phone IS NULL OR phone ~ '^\+8801[3-9][0-9]{8}$'),
-  CONSTRAINT suppliers_balance_non_negative CHECK (balance >= 0)
+  CONSTRAINT suppliers_phone_bd_format CHECK (phone IS NULL OR phone ~ '^\+8801[3-9][0-9]{8}$')
 );
 
 CREATE INDEX suppliers_shop_idx ON public.suppliers (shop_id) WHERE deleted_at IS NULL;
@@ -629,6 +628,8 @@ DECLARE
   v_track_serials boolean;
   v_clean_serials text[];
   v_serial text;
+  v_po_supplier_id uuid;
+  v_po_status text;
 BEGIN
   v_shop_id := (p_payload ->> 'shop_id')::uuid;
   v_supplier_id := (p_payload ->> 'supplier_id')::uuid;
@@ -652,6 +653,30 @@ BEGIN
   FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Supplier not found in this shop';
+  END IF;
+
+  -- If converting a PO, verify same shop, same supplier, and not cancelled or already received
+  IF v_po_id IS NOT NULL THEN
+    SELECT supplier_id, status
+    INTO v_po_supplier_id, v_po_status
+    FROM public.purchase_orders
+    WHERE id = v_po_id
+      AND shop_id = v_shop_id
+      AND deleted_at IS NULL
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Purchase order not found in this shop';
+    END IF;
+    IF v_po_supplier_id <> v_supplier_id THEN
+      RAISE EXCEPTION 'Purchase order belongs to a different supplier';
+    END IF;
+    IF v_po_status = 'cancelled' THEN
+      RAISE EXCEPTION 'Cannot receive a cancelled purchase order';
+    END IF;
+    IF v_po_status = 'received' THEN
+      RAISE EXCEPTION 'This purchase order has already been received';
+    END IF;
   END IF;
 
   v_purchase_date := COALESCE(
@@ -861,6 +886,10 @@ BEGIN
     RAISE EXCEPTION 'Supplier not found in this shop';
   END IF;
 
+  IF v_balance <= 0 THEN
+    RAISE EXCEPTION 'No due balance to pay for this supplier (current balance: %)', v_balance;
+  END IF;
+
   IF v_pay_amount > v_balance THEN
     RAISE EXCEPTION 'Payment exceeds supplier balance (due: %, requested: %)', v_balance, v_pay_amount;
   END IF;
@@ -900,13 +929,14 @@ BEGIN
 END;
 $$;
 
--- 4.4 Purchase Return to Supplier (reduces stock via ledger + reduces supplier due)
+-- 4.4 Purchase Return to Supplier
+-- Authoritative cost strictly from DB (purchase_items if p_purchase_id given, else variant_costs.buying_price).
+-- Never trusts client-supplied cost; allows supplier balance to go negative (supplier owes us credit).
 CREATE OR REPLACE FUNCTION public.return_purchase(
   p_shop_id uuid,
   p_supplier_id uuid,
   p_variant_id uuid,
   p_quantity numeric,
-  p_unit_cost numeric,
   p_reason text,
   p_return_date date DEFAULT NULL,
   p_purchase_id uuid DEFAULT NULL
@@ -921,6 +951,8 @@ DECLARE
   v_cost numeric(14, 2);
   v_total numeric(14, 2);
   v_current_stock numeric(14, 3);
+  v_purchased_qty numeric(14, 3);
+  v_already_returned numeric(14, 3);
   v_return_number text;
   v_return_id uuid;
   v_date date;
@@ -930,12 +962,8 @@ BEGIN
   END IF;
 
   v_qty := COALESCE(p_quantity, 0)::numeric(14, 3);
-  v_cost := COALESCE(p_unit_cost, 0)::numeric(14, 2);
   IF v_qty <= 0 THEN
     RAISE EXCEPTION 'Quantity must be greater than 0';
-  END IF;
-  IF v_cost < 0 THEN
-    RAISE EXCEPTION 'Unit cost cannot be negative';
   END IF;
   IF p_reason IS NULL OR char_length(trim(p_reason)) = 0 THEN
     RAISE EXCEPTION 'Return reason is required';
@@ -961,6 +989,57 @@ BEGIN
     RAISE EXCEPTION 'Supplier not found in this shop';
   END IF;
 
+  IF p_purchase_id IS NOT NULL THEN
+    -- Verify purchase belongs to the same shop AND same supplier
+    PERFORM 1 FROM public.purchases
+    WHERE id = p_purchase_id
+      AND shop_id = p_shop_id
+      AND supplier_id = p_supplier_id
+      AND deleted_at IS NULL
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Purchase not found for this supplier in this shop';
+    END IF;
+
+    -- Derive authoritative unit cost and total purchased quantity from purchase_items
+    SELECT COALESCE(SUM(quantity), 0),
+           CASE WHEN COALESCE(SUM(quantity), 0) > 0
+                THEN round(SUM(line_total) / SUM(quantity), 2)
+                ELSE NULL END
+    INTO v_purchased_qty, v_cost
+    FROM public.purchase_items
+    WHERE purchase_id = p_purchase_id
+      AND shop_id = p_shop_id
+      AND variant_id = p_variant_id;
+
+    IF v_purchased_qty <= 0 OR v_cost IS NULL THEN
+      RAISE EXCEPTION 'This product is not part of the selected purchase';
+    END IF;
+
+    -- Ensure cumulative returns for this purchase + variant never exceed purchased quantity
+    SELECT COALESCE(SUM(quantity), 0)
+    INTO v_already_returned
+    FROM public.purchase_returns
+    WHERE purchase_id = p_purchase_id
+      AND shop_id = p_shop_id
+      AND variant_id = p_variant_id;
+
+    IF v_already_returned + v_qty > v_purchased_qty THEN
+      RAISE EXCEPTION 'Return quantity exceeds purchased quantity (purchased: %, already returned: %, requested: %)',
+        v_purchased_qty, v_already_returned, v_qty;
+    END IF;
+  ELSE
+    -- Unlinked return: derive authoritative buying price from variant_costs
+    SELECT COALESCE(buying_price, 0.00)
+    INTO v_cost
+    FROM public.variant_costs
+    WHERE variant_id = p_variant_id
+      AND shop_id = p_shop_id;
+
+    v_cost := COALESCE(v_cost, 0.00);
+  END IF;
+
   v_total := round(v_qty * v_cost, 2);
   v_date := COALESCE(p_return_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
   v_return_number := private.next_shop_doc_number(p_shop_id, 'purchase_return', 'PR');
@@ -984,10 +1063,10 @@ BEGIN
     v_return_number || ': ' || trim(p_reason), auth.uid()
   );
 
-  -- Reduce supplier balance (clamped at 0)
+  -- Reduce supplier balance (NOT clamped at 0: negative balance = supplier owes us credit)
   PERFORM set_config('app.supplier_balance_write', 'true', true);
   UPDATE public.suppliers
-  SET balance = GREATEST(0.00, balance - v_total)
+  SET balance = balance - v_total
   WHERE id = p_supplier_id;
   PERFORM set_config('app.supplier_balance_write', 'false', true);
 
@@ -1286,8 +1365,8 @@ BEGIN
     RETURN;
   END IF;
 
-  IF v_balance > 0 THEN
-    RAISE EXCEPTION 'Cannot delete a supplier with an unpaid balance (%)', v_balance;
+  IF v_balance <> 0 THEN
+    RAISE EXCEPTION 'Cannot delete a supplier with an unsettled balance (%)', v_balance;
   END IF;
 
   UPDATE public.suppliers
@@ -1530,7 +1609,7 @@ TO service_role;
 REVOKE EXECUTE ON FUNCTION public.create_purchase_order(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.receive_purchase(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.pay_supplier(uuid, uuid, numeric, text, date, uuid, text, text) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.return_purchase(uuid, uuid, uuid, numeric, numeric, text, date, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.return_purchase(uuid, uuid, uuid, numeric, text, date, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.record_damage(uuid, uuid, numeric, text, date) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.apply_stock_count(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.transfer_stock(uuid, uuid, jsonb, text, date) FROM PUBLIC, anon, authenticated;
@@ -1540,7 +1619,7 @@ REVOKE EXECUTE ON FUNCTION public.prepare_staff_permanent_delete(uuid, uuid) FRO
 GRANT EXECUTE ON FUNCTION public.create_purchase_order(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.receive_purchase(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.pay_supplier(uuid, uuid, numeric, text, date, uuid, text, text) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.return_purchase(uuid, uuid, uuid, numeric, numeric, text, date, uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.return_purchase(uuid, uuid, uuid, numeric, text, date, uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_damage(uuid, uuid, numeric, text, date) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.apply_stock_count(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.transfer_stock(uuid, uuid, jsonb, text, date) TO authenticated;

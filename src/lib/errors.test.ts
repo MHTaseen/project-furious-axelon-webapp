@@ -59,9 +59,26 @@ describe('mapDatabaseError', () => {
 
     expect(
       mapDatabaseError(
-        new Error('Cannot delete a supplier with an unpaid balance (250.00)'),
+        new Error('Cannot delete a supplier with an unsettled balance (-250.00)'),
         i18n.t,
       ),
-    ).toBe('Cannot delete this supplier while there is an unpaid balance. Settle the due first.');
+    ).toBe(
+      'Cannot delete this supplier while there is an unsettled balance. Settle the account first.',
+    );
+
+    expect(
+      mapDatabaseError(
+        new Error(
+          'Return quantity exceeds purchased quantity (purchased: 10.000, already returned: 3.000, requested: 8.000)',
+        ),
+        i18n.t,
+      ),
+    ).toBe(
+      'Return quantity is more than what was bought on that purchase (purchased: 10, already returned: 3).',
+    );
+
+    expect(
+      mapDatabaseError(new Error('This purchase order has already been received'), i18n.t),
+    ).toBe('This purchase order has already been received.');
   });
 });

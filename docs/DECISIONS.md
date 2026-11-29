@@ -187,13 +187,13 @@ This document records architectural, tooling, security, and implementation decis
 
 - **Context:** In addition to the 12 intentional `public` RPCs from Stages 1–2 (`D-013`, `D-016`), `0005_stage3_purchases_and_stock.sql` adds 8 intentional `public` `SECURITY DEFINER` RPCs (all with `SET search_path = ''`, revoked from `PUBLIC`/`anon`, granted only to `authenticated`):
   1. `public.create_purchase_order(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`.
-  2. `public.receive_purchase(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`; computes line totals, total, due, stock movements, buying cost, batches, serials, and initial payment atomically.
-  3. `public.pay_supplier(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; blocks overpayment (`amount > balance`).
-  4. `public.return_purchase(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; deducts stock (blocking negative) and reduces supplier due.
+  2. `public.receive_purchase(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`; if `purchase_order_id` is supplied, locks and verifies the PO belongs to the same shop & supplier and is neither `cancelled` nor already `received`; computes line totals, total, due, stock movements, buying cost, batches, serials, and initial payment atomically, automatically consuming any negative supplier credit balance.
+  3. `public.pay_supplier(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; blocks overpayment (`balance <= 0` or `amount > balance`).
+  4. `public.return_purchase(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; NEVER trusts client unit cost (uses `purchase_items.unit_cost` when `p_purchase_id` is given — verifying same shop, same supplier, variant membership, and cumulative returned qty ≤ purchased qty — or `variant_costs.buying_price` otherwise); deducts stock (blocking negative) and subtracts return value from `suppliers.balance` without clamping at 0 (negative balance = supplier owes us credit).
   5. `public.record_damage(...)` — requires `private.is_shop_manager_or_owner(shop_id)`; deducts stock and records authoritative buying cost loss.
   6. `public.apply_stock_count(p_payload jsonb)` — requires `private.is_shop_manager_or_owner(shop_id)`; computes expected vs counted on server and posts `stock_count` movements.
   7. `public.transfer_stock(...)` — requires `private.is_owner_aal2()` ONLY; atomically posts `transfer_out` and `transfer_in` across two distinct shops.
-  8. `public.soft_delete_supplier(p_supplier_id uuid)` — requires `private.is_owner_aal2()` ONLY; refuses deletion while `balance > 0`.
+  8. `public.soft_delete_supplier(p_supplier_id uuid)` — requires `private.is_owner_aal2()` ONLY; refuses deletion while `balance <> 0` (either unpaid due or supplier credit).
 - **Reason:** Expected Supabase Security Advisor result after `0005`: **0 errors** and **21 expected warnings** (1 Pro-only leaked password + 20 intentional `public` RPCs across Stages 1–3).
 
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset

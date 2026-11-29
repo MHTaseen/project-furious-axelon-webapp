@@ -99,7 +99,15 @@ export function RecordPurchaseDialog({
   const itemArray = useFieldArray({ control: form.control, name: 'items' });
   const watchedItemsRaw = useWatch({ control: form.control, name: 'items' });
   const watchedItems = React.useMemo(() => watchedItemsRaw ?? [], [watchedItemsRaw]);
+  const watchedSupplierId = useWatch({ control: form.control, name: 'supplier_id' });
   const watchedPaid = Number(useWatch({ control: form.control, name: 'paid_amount' }) ?? 0);
+
+  const selectedSupplier = React.useMemo(
+    () => suppliers.find((s) => s.id === watchedSupplierId) ?? null,
+    [suppliers, watchedSupplierId],
+  );
+  const existingSupplierBalance = selectedSupplier ? Number(selectedSupplier.balance) : 0;
+  const availableCredit = existingSupplierBalance < 0 ? Math.abs(existingSupplierBalance) : 0;
 
   const totalPreview = React.useMemo(
     () =>
@@ -111,10 +119,13 @@ export function RecordPurchaseDialog({
     [watchedItems],
   );
 
-  const duePreview = Math.max(
+  const invoiceDuePreview = Math.max(
     0,
     Math.round((totalPreview - (Number.isFinite(watchedPaid) ? watchedPaid : 0)) * 100) / 100,
   );
+  const netBalanceAfterPurchase =
+    Math.round((existingSupplierBalance + invoiceDuePreview) * 100) / 100;
+  const recommendedCashPay = Math.max(0, Math.round((totalPreview - availableCredit) * 100) / 100);
 
   const handleBarcodeScan = React.useCallback(
     (code: string) => {
@@ -360,6 +371,12 @@ export function RecordPurchaseDialog({
                 <span className="text-lg font-bold tabular-nums">{formatBDT(totalPreview)}</span>
               </div>
 
+              {availableCredit > 0 ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  {t('purchases.supplierCreditAvailable', { amount: formatBDT(availableCredit) })}
+                </div>
+              ) : null}
+
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
@@ -367,7 +384,7 @@ export function RecordPurchaseDialog({
                     <button
                       type="button"
                       className="text-primary cursor-pointer text-xs font-medium hover:underline"
-                      onClick={() => form.setValue('paid_amount', totalPreview)}
+                      onClick={() => form.setValue('paid_amount', recommendedCashPay)}
                     >
                       {t('purchases.payFull')}
                     </button>
@@ -403,9 +420,23 @@ export function RecordPurchaseDialog({
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">{t('purchases.remainingDue')}:</span>
                 <span className="font-semibold text-amber-700 tabular-nums dark:text-amber-400">
-                  {formatBDT(duePreview)}
+                  {formatBDT(invoiceDuePreview)}
                 </span>
               </div>
+              {availableCredit > 0 ? (
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">
+                    {t('purchases.balanceAfterCredit')}:
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    {netBalanceAfterPurchase < 0
+                      ? t('suppliers.supplierOwesYou', {
+                          amount: formatBDT(Math.abs(netBalanceAfterPurchase)),
+                        })
+                      : formatBDT(netBalanceAfterPurchase)}
+                  </span>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">

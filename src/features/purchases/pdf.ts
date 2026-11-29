@@ -101,7 +101,12 @@ export function downloadSupplierStatementPdf(
     doc.text(`Phone: ${sanitizePdfText(statement.supplier.phone)}`, 14, 37);
   }
   doc.setFontSize(11);
-  doc.text(`Current Due Balance: ${pdfBDT(statement.supplier.balance)}`, 196, 37, {
+  const currentBal = Number(statement.supplier.balance);
+  const balanceHeader =
+    currentBal < 0
+      ? `Supplier Owes Us (Credit): ${pdfBDT(Math.abs(currentBal))}`
+      : `Current Due Balance: ${pdfBDT(currentBal)}`;
+  doc.text(balanceHeader, 196, 37, {
     align: 'right',
   });
 
@@ -115,7 +120,9 @@ export function downloadSupplierStatementPdf(
       sanitizePdfText(row.description).slice(0, 42),
       row.debit > 0 ? pdfBDT(row.debit) : '-',
       row.credit > 0 ? pdfBDT(row.credit) : '-',
-      pdfBDT(row.runningBalance),
+      row.runningBalance < 0
+        ? `Credit ${pdfBDT(Math.abs(row.runningBalance))}`
+        : pdfBDT(row.runningBalance),
     ]),
     styles: { fontSize: 8 },
     headStyles: { fillColor: [30, 64, 175] },

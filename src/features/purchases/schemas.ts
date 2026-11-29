@@ -91,9 +91,9 @@ export type SupplierPaymentFormValues = z.output<typeof supplierPaymentSchema>;
 
 export const purchaseReturnSchema = z.object({
   supplier_id: z.string().uuid('Choose a supplier'),
+  purchase_id: z.string().trim().optional().default(''),
   variant_id: z.string().uuid('Choose a product'),
   quantity: z.coerce.number().positive('Quantity must be greater than 0'),
-  unit_cost: z.coerce.number().min(0, 'Unit cost cannot be negative'),
   return_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a valid date'),
   reason: z.string().trim().min(1, 'Reason is required').max(300),
 });
@@ -204,7 +204,7 @@ export function buildSupplierStatementRows(
 
   let running = 0;
   return raw.map((entry) => {
-    running = Math.max(0, Math.round((running + entry.debit - entry.credit) * 100) / 100);
+    running = Math.round((running + entry.debit - entry.credit) * 100) / 100;
     return { ...entry, runningBalance: running };
   });
 }
@@ -242,11 +242,16 @@ export function buildPurchaseOrderWhatsAppUrl(
  * Builds a WhatsApp click-to-chat URL summarizing a supplier's current due balance.
  */
 export function buildSupplierDueWhatsAppUrl(shopName: string, supplier: SupplierRow): string {
+  const bal = Number(supplier.balance);
+  const balanceLine =
+    bal < 0
+      ? `Supplier Credit (Owes Us): ${formatBDT(Math.abs(bal))}`
+      : `Current Due Balance: ${formatBDT(bal)}`;
   const lines = [
     `*Supplier Account Summary*`,
     `Shop: ${shopName}`,
     `Supplier: ${supplier.name}`,
-    `Current Due Balance: ${formatBDT(supplier.balance)}`,
+    balanceLine,
   ];
   const text = encodeURIComponent(lines.join('\n'));
   const phoneDigits = supplier.phone ? supplier.phone.replace(/[^0-9]/g, '') : '';
