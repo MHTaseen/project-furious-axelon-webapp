@@ -11,6 +11,8 @@ DECLARE
   v_anon_table_grants text;
   v_mutable_search_path_funcs text;
   v_public_or_anon_funcs text;
+  v_leaked_rls_helpers text;
+  v_exposed_pin_cols text;
 BEGIN
   -- 1. Every table in `public` MUST have RLS enabled
   SELECT string_agg(c.relname, ', ')
@@ -54,12 +56,12 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: anon role has unexpected grants on tables: %', v_anon_table_grants;
   END IF;
 
-  -- 4. Every function in `public` must have an explicit search_path configured
-  SELECT string_agg(p.proname, ', ')
+  -- 4. Every function in `public` and `private` must have an explicit search_path configured
+  SELECT string_agg(n.nspname || '.' || p.proname, ', ')
   INTO v_mutable_search_path_funcs
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname = 'public'
+  WHERE n.nspname IN ('public', 'private')
     AND (
       p.proconfig IS NULL
       OR NOT EXISTS (
@@ -70,24 +72,48 @@ BEGIN
     );
 
   IF v_mutable_search_path_funcs IS NOT NULL THEN
-    RAISE EXCEPTION 'SECURITY FAILURE: Functions in public missing explicit search_path: %', v_mutable_search_path_funcs;
+    RAISE EXCEPTION 'SECURITY FAILURE: Functions missing explicit search_path: %', v_mutable_search_path_funcs;
   END IF;
 
-  -- 5. Neither PUBLIC nor `anon` may execute ANY function in `public`
-  --    (aclexplode with acldefault handles both NULL default ACLs and explicit grants)
-  SELECT string_agg(DISTINCT p.proname, ', ')
+  -- 5. Neither PUBLIC nor `anon` may execute ANY function in `public` or `private`
+  SELECT string_agg(DISTINCT n.nspname || '.' || p.proname, ', ')
   INTO v_public_or_anon_funcs
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
   CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS acl
-  WHERE n.nspname = 'public'
+  WHERE n.nspname IN ('public', 'private')
     AND acl.privilege_type = 'EXECUTE'
     AND (acl.grantee = 0 OR acl.grantee = 'anon'::regrole);
 
   IF v_public_or_anon_funcs IS NOT NULL THEN
-    RAISE EXCEPTION 'SECURITY FAILURE: Functions in public executable by PUBLIC or anon: %', v_public_or_anon_funcs;
+    RAISE EXCEPTION 'SECURITY FAILURE: Functions executable by PUBLIC or anon: %', v_public_or_anon_funcs;
   END IF;
 
-  RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
+  -- 6. Internal RLS helper functions must live in `private`, never in `public`
+  SELECT string_agg(p.proname, ', ')
+  INTO v_leaked_rls_helpers
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.proname IN ('current_user_role', 'is_active_user', 'is_owner', 'has_shop_access');
+
+  IF v_leaked_rls_helpers IS NOT NULL THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Internal RLS helpers found in public schema: %', v_leaked_rls_helpers;
+  END IF;
+
+  -- 7. PIN security columns must NEVER be readable by `authenticated` or `anon`
+  SELECT string_agg(DISTINCT grantee || ':' || column_name, ', ')
+  INTO v_exposed_pin_cols
+  FROM information_schema.column_privileges
+  WHERE table_schema = 'public'
+    AND table_name = 'profiles'
+    AND column_name IN ('app_pin_hash', 'pin_failed_attempts', 'pin_locked_until')
+    AND grantee IN ('PUBLIC', 'anon', 'authenticated');
+
+  IF v_exposed_pin_cols IS NOT NULL THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: PIN security columns exposed to client roles: %', v_exposed_pin_cols;
+  END IF;
+
+  RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';
 END
 $$;

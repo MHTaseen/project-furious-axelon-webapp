@@ -18,6 +18,7 @@ export interface AuthContextValue {
   aal: AuthLevel;
   hasVerifiedTotp: boolean;
   hasPin: boolean;
+  pinLockedOut: boolean;
   isLocked: boolean;
   loading: boolean;
   isConfigured: boolean;
@@ -73,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [aal, setAal] = React.useState<AuthLevel>(null);
   const [hasVerifiedTotp, setHasVerifiedTotp] = React.useState(false);
   const [hasPin, setHasPin] = React.useState(false);
+  const [pinLockedOut, setPinLockedOut] = React.useState(false);
   const [isLocked, setIsLocked] = React.useState(false);
   const [loading, setLoading] = React.useState(() => supabase !== null);
   const [deactivatedReason, setDeactivatedReason] = React.useState(false);
@@ -85,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAal(null);
     setHasVerifiedTotp(false);
     setHasPin(false);
+    setPinLockedOut(false);
     setIsLocked(false);
     clearLocalSessionData();
     queryClient.clear();
@@ -258,8 +261,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!supabase) return false;
       const { data, error } = await supabase.rpc('verify_app_pin', { p_pin: pin });
       if (error || data !== true) {
+        // Re-check has_app_pin(): returns false once 5 failed attempts trigger 15-minute lockout
+        const pinCheck = await supabase.rpc('has_app_pin');
+        if (pinCheck.data !== true) {
+          setHasPin(false);
+          setPinLockedOut(true);
+        }
         return false;
       }
+      setPinLockedOut(false);
       lastActivityRef.current = Date.now();
       setIsLocked(false);
       return true;
@@ -278,6 +288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (error) {
         return false;
       }
+      setPinLockedOut(false);
       lastActivityRef.current = Date.now();
       setIsLocked(false);
       await refreshAuth();
@@ -302,6 +313,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       aal,
       hasVerifiedTotp,
       hasPin,
+      pinLockedOut,
       isLocked,
       loading,
       isConfigured: supabase !== null,
@@ -323,6 +335,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       aal,
       hasVerifiedTotp,
       hasPin,
+      pinLockedOut,
       isLocked,
       loading,
       supabase,

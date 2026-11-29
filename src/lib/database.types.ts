@@ -177,24 +177,8 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      current_user_role: {
-        Args: Record<PropertyKey, never>;
-        Returns: UserRole | null;
-      };
-      is_active_user: {
-        Args: Record<PropertyKey, never>;
-        Returns: boolean;
-      };
-      is_owner: {
-        Args: Record<PropertyKey, never>;
-        Returns: boolean;
-      };
       is_owner_aal2: {
         Args: Record<PropertyKey, never>;
-        Returns: boolean;
-      };
-      has_shop_access: {
-        Args: { p_shop_id: string };
         Returns: boolean;
       };
       set_app_pin: {

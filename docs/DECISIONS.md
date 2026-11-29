@@ -80,6 +80,31 @@ This document records architectural, tooling, security, and implementation decis
 - **Decision:** Keep applying numbered migrations (`supabase/migrations/0001_...`, `0002_...`, etc.) in order via the Supabase SQL Editor. **Do NOT** run `supabase db push` later unless all previously applied migrations are first recorded in Supabase's migration history table via `npx supabase migration repair --status applied <version>`.
 - **Reason:** Running `supabase db push` against a database where migrations were pasted in the SQL Editor would attempt to re-apply already-run migrations and fail or conflict.
 
+### D-012: `private` Schema for RLS Helpers — Rule for ALL Future Stages
+
+- **Context:** Supabase Security Advisor flagged internal `SECURITY DEFINER` RLS helper functions in `public` with `authenticated_security_definer_function_executable`.
+- **Decision:** Created non-exposed schema `private` in `0002_security_hardening.sql` (with `GRANT USAGE ON SCHEMA private TO authenticated, service_role`, `ALTER DEFAULT PRIVILEGES IN SCHEMA private REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;`, and selective `GRANT EXECUTE ... TO authenticated` only for RLS evaluation). Moved `current_user_role`, `is_active_user`, `is_owner`, and `has_shop_access` into `private` (alongside `private.is_owner_aal2`) and dropped their `public` copies.
+- **Rule for ALL future stages:** All internal RLS helper functions MUST live in `private`. Only intentional client/Edge-Function RPCs live in `public`. `01_verify_rls.sql` enforces this automatically.
+- **Reason:** Keeps internal helpers off the PostgREST Data API surface and reduces Security Advisor warnings strictly to intentional RPCs.
+
+### D-013: Accepted Remaining Security Advisor Warnings (Intentional `public` RPCs)
+
+- **Context:** After `0002_security_hardening.sql`, Supabase Security Advisor reports 0 errors and 7 expected warnings: 1 for `auth_leaked_password_protection` (Pro-only, see D-006) plus 6 `authenticated_security_definer_function_executable` warnings for the 6 intentional `public` RPCs.
+- **Decision:** Accept those 6 `authenticated_security_definer_function_executable` warnings because each function is intentionally callable by `authenticated` (never `anon`/`PUBLIC`), sets `SET search_path = ''`, and enforces strict internal permission checks:
+  1. `public.is_owner_aal2()` — called by staff Edge Functions (`userClient.rpc('is_owner_aal2')`); delegates to `private.is_owner_aal2()` and returns boolean only for caller's JWT.
+  2. `public.set_app_pin(p_pin text)` — requires `private.is_active_user()`, rejects `aal1` owner (`private.is_owner() AND NOT private.is_owner_aal2()`), validates 4–6 digits, updates ONLY `WHERE id = auth.uid()`.
+  3. `public.verify_app_pin(p_pin text)` — requires `private.is_active_user()`, rejects `aal1` owner, reads/updates ONLY `WHERE id = auth.uid()`, enforces 5-attempt / 15-minute lockout, returns boolean only.
+  4. `public.has_app_pin()` — rejects `aal1` owner (returns `false`), checks ONLY `WHERE id = auth.uid()`, returns `true` only if PIN exists and is not currently locked out.
+  5. `public.soft_delete_shop(p_shop_id uuid)` — requires `private.is_owner_aal2()`, otherwise raises exception.
+  6. `public.restore_shop(p_shop_id uuid)` — requires `private.is_owner_aal2()`, otherwise raises exception.
+- **Reason:** Every business-critical security check is verified server-side inside PostgreSQL with zero `anon`/`PUBLIC` exposure.
+
+### D-014: PIN Brute-Force Lockout Protection
+
+- **Context:** A 4–6 digit auto-lock PIN is convenient for rapid unlock but has a small keyspace (`10^4`–`10^6`) and must resist brute-force guessing on an unattended device.
+- **Decision:** Added `pin_failed_attempts` and `pin_locked_until` on `public.profiles` (explicitly revoked from `SELECT`/`UPDATE` for `PUBLIC`, `anon`, and `authenticated`, and stripped from `audit_log`). `verify_app_pin` uses `FOR UPDATE` row locking on `WHERE id = auth.uid()`, increments failed attempts on any mismatch, locks PIN unlock for **15 minutes** on the 5th failed attempt, rejects all attempts (even the correct PIN) during lockout, and resets the counter on valid PIN unlock or `set_app_pin`. `has_app_pin()` returns `false` while locked so `LockScreen` immediately forces full password unlock without revealing PIN existence for any other user.
+- **Reason:** Eliminates online brute-force attacks against 4–6 digit PINs while keeping UX smooth for legitimate users.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

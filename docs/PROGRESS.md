@@ -38,8 +38,8 @@
 
 ## Stage 1 — Foundation & Security Core
 
-- [x] Database migrations: `profiles`, `roles` enum, single-owner enforcement (unique partial index + triggers), `shops`, `shop_members`, `app_settings`, `audit_log` + triggers, soft delete columns, RLS framework (universal owner `aal2` enforcement), explicit least-privilege `GRANT`s, revoked default function `EXECUTE` (`supabase/migrations/0001_stage1_foundation.sql`)
-- [x] Automated RLS & function-privilege verification scripts (`supabase/tests/01_verify_rls.sql`, `supabase/tests/02_test_owner_aal1.sql`) proving every `public` table has RLS + policies, zero `anon` grants, zero `PUBLIC`/`anon` function `EXECUTE`, explicit `search_path`, and strict `aal1` owner isolation
+- [x] Database migrations: `profiles`, `roles` enum, single-owner enforcement (unique partial index + triggers), `shops`, `shop_members`, `app_settings`, `audit_log` + triggers, soft delete columns, RLS framework (universal owner `aal2` enforcement), explicit least-privilege `GRANT`s, revoked default function `EXECUTE`, `private` schema RLS helpers, and 5-attempt / 15-minute PIN brute-force lockout (`0001_stage1_foundation.sql`, `0002_security_hardening.sql`)
+- [x] Automated RLS, `private` schema, `aal1`, and PIN lockout verification scripts (`01_verify_rls.sql`, `02_test_owner_aal1.sql`, `03_test_pin_lockout.sql`, `run_stage1_security_tests.mjs`)
 - [x] One-time owner bootstrap SQL script (`supabase/bootstrap_owner.sql`) that refuses to run twice
 - [x] Login screen (username/password mapped to `@staff.internal` + Cloudflare Turnstile CAPTCHA, no public sign-up)
 - [x] Owner MFA (TOTP) forced enrollment and `aal2` verification (`MfaGatePage`)

@@ -1,9 +1,9 @@
 -- ============================================================================
 -- Owner AAL1 vs AAL2 Security Proof (Section 11.2)
--- Run in Supabase SQL Editor AFTER running bootstrap_owner.sql.
--- Runs inside a read-only transaction simulation (SET LOCAL ROLE authenticated)
--- and proves an owner session at aal1 (password only, before MFA) can ONLY read
--- their own profile and CANNOT read shops or any business/settings/audit data.
+-- Run in Supabase SQL Editor AFTER running 0002_security_hardening.sql and bootstrap_owner.sql.
+-- Simulates an authenticated owner JWT at aal1 (password only, before MFA) and
+-- proves the owner can ONLY read their own profile and CANNOT read shops or any
+-- business/settings/audit data, while aal2 succeeds.
 -- ============================================================================
 
 DO $$
@@ -16,6 +16,7 @@ DECLARE
   v_settings_count integer;
   v_audit_count integer;
   v_has_access boolean;
+  v_is_aal2 boolean;
   v_aal2_shop_count integer;
 BEGIN
   SELECT id INTO v_owner_id FROM public.profiles WHERE role = 'owner' LIMIT 1;
@@ -51,10 +52,15 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: aal1 owner read % shops (expected 0)', v_shop_count;
   END IF;
 
-  -- 3. Blocked: has_shop_access must return false at aal1
-  SELECT public.has_shop_access(v_any_shop_id) INTO v_has_access;
+  -- 3. Blocked: private.has_shop_access and public.is_owner_aal2 must return false at aal1
+  SELECT private.has_shop_access(v_any_shop_id) INTO v_has_access;
   IF v_has_access IS DISTINCT FROM false THEN
-    RAISE EXCEPTION 'SECURITY FAILURE: has_shop_access returned % for aal1 owner (expected false)', v_has_access;
+    RAISE EXCEPTION 'SECURITY FAILURE: private.has_shop_access returned % for aal1 owner', v_has_access;
+  END IF;
+
+  SELECT public.is_owner_aal2() INTO v_is_aal2;
+  IF v_is_aal2 IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: public.is_owner_aal2 returned % for aal1 owner', v_is_aal2;
   END IF;
 
   -- 4. Blocked: owner at aal1 CANNOT read shop_members, app_settings, or audit_log
@@ -66,12 +72,17 @@ BEGIN
       v_members_count, v_settings_count, v_audit_count;
   END IF;
 
-  -- 5. Positive control: same owner at aal2 CAN read shops
+  -- 5. Positive control: same owner at aal2 CAN read shops and passes is_owner_aal2()
   PERFORM set_config(
     'request.jwt.claims',
     json_build_object('sub', v_owner_id::text, 'role', 'authenticated', 'aal', 'aal2')::text,
     true
   );
+
+  SELECT public.is_owner_aal2() INTO v_is_aal2;
+  IF v_is_aal2 IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'UNEXPECTED: public.is_owner_aal2 returned % for aal2 owner', v_is_aal2;
+  END IF;
 
   SELECT count(*) INTO v_aal2_shop_count FROM public.shops;
   IF v_aal2_shop_count < 2 THEN

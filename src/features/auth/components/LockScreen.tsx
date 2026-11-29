@@ -17,7 +17,7 @@ import { getPublicEnv } from '@/lib/env';
 export function LockScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { profile, hasPin, unlockWithPin, unlockWithPassword, signOut } = useAuth();
+  const { profile, hasPin, pinLockedOut, unlockWithPin, unlockWithPassword, signOut } = useAuth();
   const { isTurnstileConfigured } = getPublicEnv();
 
   const [preferPassword, setPreferPassword] = React.useState(false);
@@ -79,6 +79,15 @@ export function LockScreen() {
         </CardHeader>
 
         <CardContent className="space-y-4">
+          {pinLockedOut ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+            >
+              {t('lock.pinLockedOut')}
+            </div>
+          ) : null}
+
           {error ? (
             <div
               role="alert"

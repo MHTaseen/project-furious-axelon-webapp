@@ -91,6 +91,7 @@
     "unlocking": "Unlocking...",
     "lockNow": "Lock app",
     "invalidPin": "Incorrect PIN. Please try again.",
+    "pinLockedOut": "Too many wrong PIN attempts. PIN unlock is locked for 15 minutes — please unlock with your full password.",
     "invalidPassword": "Incorrect password. Please try again.",
     "usePasswordInstead": "Use password instead",
     "usePinInstead": "Use PIN instead"

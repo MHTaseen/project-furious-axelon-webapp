@@ -108,14 +108,23 @@ Open PowerShell in `E:\Project Furious Axelon Webapp`:
 
 ---
 
-### Step 7: Check Supabase Security Advisor (Section 11.5)
+### Step 7: Apply Stage 1 Security Hardening (`0002`) & Re-run Security Checks
+
+Run these SQL files in **Supabase Dashboard → SQL Editor** in this **exact order**:
+
+1. `supabase/migrations/0002_security_hardening.sql` — moves internal RLS helpers to the `private` schema and adds 5-attempt / 15-minute PIN brute-force lockout. Confirm **Success**.
+2. `supabase/tests/01_verify_rls.sql` — verifies RLS, policies, zero `anon` grants, `private` schema separation, hidden PIN columns, explicit `search_path`, and zero `PUBLIC`/`anon` function `EXECUTE`. Confirm **Success**.
+3. `supabase/tests/02_test_owner_aal1.sql` — verifies an `aal1` owner can read ONLY their own profile and 0 shops/settings/audit rows, while `aal2` sees both shops. Confirm **Success**.
+4. `supabase/tests/03_test_pin_lockout.sql` — verifies 5 wrong PINs trigger the 15-minute lockout and a 6th attempt (even with the correct PIN) returns `false`, then restores your PIN state. Confirm **Success**.
+
+---
+
+### Step 8: Check Supabase Security Advisor (Section 11.5)
 
 1. In your Supabase Dashboard left sidebar, click **Advisors** → **Security Advisor**.
 2. Click **Refresh** (top right).
-3. Check the list of warnings/errors:
-   - You should see **0 errors**.
-   - _(Note: If it shows a single notice about "Leaked Password Protection Disabled", that is expected on the Free plan and is already recorded in `docs/DECISIONS.md`.)_
-   - If you see **any other warning or error**, copy-paste it into chat so we can fix it before Stage 2!
+3. Expected result: **0 errors** and **7 expected warnings** (1 for Pro-only `auth_leaked_password_protection` + 6 for our intentional `public` RPCs: `is_owner_aal2`, `set_app_pin`, `verify_app_pin`, `has_app_pin`, `soft_delete_shop`, `restore_shop` — all documented in `docs/DECISIONS.md` D-013).
+4. If you see **any other warning or error**, copy-paste it into chat so we can fix it before Stage 2!
 
 ---
 

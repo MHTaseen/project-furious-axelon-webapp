@@ -3,23 +3,18 @@
  *
  * Proves against the real Supabase database that:
  * 1. Public sign-up is blocked.
- * 2. Unauthenticated (`anon`) requests cannot read any Stage 1 table.
- * 3. An owner session at `aal1` (password only, before MFA) can ONLY read their
- *    own profile and CANNOT read `shops`, `shop_members`, `app_settings`,
- *    `audit_log`, other profiles, or invoke staff Edge Functions.
- * 4. If test manager/cashier credentials are provided via env vars:
- *    - Cashier/Manager cannot see other shops, app_settings, audit_log, other
- *      profiles, app_pin_hash, cannot create a second owner, cannot create shops,
- *      and cannot invoke staff Edge Functions.
+ * 2. Unauthenticated (`anon`) requests cannot read any Stage 1 table or call RPCs.
+ * 3. Internal RLS helpers (`has_shop_access`, `is_owner`, `current_user_role`,
+ *    `is_active_user`) are NOT exposed in `public` Data API.
+ * 4. If test owner/manager/cashier credentials are provided via env vars:
+ *    - Owner at aal1 can ONLY read own profile (0 shops/settings/audit).
+ *    - Staff cannot see app_settings, audit_log, other profiles, or PIN columns
+ *      (`app_pin_hash`, `pin_failed_attempts`, `pin_locked_until`), cannot create
+ *      a second owner, cannot create shops, and cannot invoke staff Edge Functions.
+ *    - 6 wrong PIN attempts lock the PIN (even the correct PIN fails while locked).
  *
  * Usage:
  *   node supabase/tests/run_stage1_security_tests.mjs
- *
- * Reads VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY from .env.local (or process.env).
- * Optional env vars for authenticated role checks (never commit real passwords!):
- *   TEST_OWNER_EMAIL, TEST_OWNER_PASSWORD (tests aal1-only restriction before MFA)
- *   TEST_MANAGER_USERNAME, TEST_MANAGER_PASSWORD
- *   TEST_CASHIER_USERNAME, TEST_CASHIER_PASSWORD
  */
 
 import fs from 'node:fs';
@@ -98,31 +93,25 @@ async function testAnonymousRestrictions() {
     );
   }
 
-  // 3. Anon cannot execute public helper RPCs
-  const rpcRes = await anon.rpc('is_owner_aal2');
-  assert(Boolean(rpcRes.error), 'Anon cannot execute public.is_owner_aal2()');
+  // 3. Anon cannot execute public RPCs or moved RLS helpers
+  for (const fn of ['is_owner_aal2', 'has_app_pin', 'has_shop_access', 'is_owner']) {
+    const rpcRes = await anon.rpc(fn);
+    assert(Boolean(rpcRes.error), `Anon cannot execute public.${fn}()`);
+  }
 }
 
 async function testOwnerAal1Restrictions(email, password) {
   const client = makeClient();
   const login = await client.auth.signInWithPassword({ email, password });
   if (login.error || !login.data.user) {
-    assert(
-      false,
-      'Owner aal1 login succeeded (note: disable Turnstile or pass token for CLI login if enforced)',
-      login.error?.message ?? 'no user',
-    );
+    assert(false, 'Owner aal1 login succeeded', login.error?.message ?? 'no user');
     return;
   }
 
   const aal = await client.auth.mfa.getAuthenticatorAssuranceLevel();
-  assert(
-    aal.data?.currentLevel === 'aal1',
-    'Owner password-only session is at aal1',
-    `currentLevel=${aal.data?.currentLevel}`,
-  );
+  assert(aal.data?.currentLevel === 'aal1', 'Owner password-only session is at aal1');
 
-  // Allowed: owner at aal1 may read ONLY their own profile (needed to route to MFA)
+  // Allowed: owner at aal1 may read ONLY their own profile
   const profiles = await client.from('profiles').select('id, role');
   assert(
     !profiles.error &&
@@ -130,7 +119,6 @@ async function testOwnerAal1Restrictions(email, password) {
       profiles.data[0]?.id === login.data.user.id &&
       profiles.data[0]?.role === 'owner',
     'Owner at aal1 can read ONLY their own profile',
-    `rows=${profiles.data?.length ?? 0}`,
   );
 
   // Blocked: owner at aal1 CANNOT read shops, shop_members, app_settings, or audit_log
@@ -139,19 +127,18 @@ async function testOwnerAal1Restrictions(email, password) {
     assert(
       Boolean(res.error) || (Array.isArray(res.data) && res.data.length === 0),
       `Owner at aal1 CANNOT read public.${table}`,
-      res.error ? `blocked (${res.error.message})` : `returned ${res.data?.length} rows`,
     );
   }
 
-  // Blocked: has_shop_access must return false for aal1 owner
-  const shopAccess = await client.rpc('has_shop_access', {
+  // Blocked: internal RLS helper must not exist in public Data API
+  const movedHelper = await client.rpc('has_shop_access', {
     p_shop_id: '00000000-0000-0000-0000-000000000000',
   });
-  assert(
-    !shopAccess.error && shopAccess.data === false,
-    'Owner at aal1 gets false from has_shop_access()',
-    `data=${String(shopAccess.data)}`,
-  );
+  assert(Boolean(movedHelper.error), 'public.has_shop_access is not exposed in Data API');
+
+  // Blocked: owner at aal1 gets false from is_owner_aal2()
+  const isAal2 = await client.rpc('is_owner_aal2');
+  assert(!isAal2.error && isAal2.data === false, 'Owner at aal1 gets false from is_owner_aal2()');
 
   // Blocked: owner at aal1 CANNOT invoke staff Edge Functions
   const fnRes = await client.functions.invoke('create-staff', {
@@ -179,28 +166,22 @@ async function testStaffRole(label, username, password) {
   }
   assert(true, `${label} logged in successfully`);
 
-  // Cannot read app_settings
-  const settings = await client.from('app_settings').select('*');
-  assert(
-    Boolean(settings.error) || (settings.data?.length ?? 0) === 0,
-    `${label} cannot read app_settings`,
-  );
+  for (const table of ['app_settings', 'audit_log']) {
+    const res = await client.from(table).select('*');
+    assert(Boolean(res.error) || (res.data?.length ?? 0) === 0, `${label} cannot read ${table}`);
+  }
 
-  // Cannot read audit_log
-  const audit = await client.from('audit_log').select('*');
-  assert(Boolean(audit.error) || (audit.data?.length ?? 0) === 0, `${label} cannot read audit_log`);
-
-  // Can only see own profile (max 1 row)
   const profiles = await client.from('profiles').select('id, role');
   assert(
     !profiles.error && (profiles.data?.length ?? 0) === 1,
     `${label} sees only their own profile`,
-    `saw ${profiles.data?.length ?? 0} rows`,
   );
 
-  // Cannot select app_pin_hash
-  const pinHash = await client.from('profiles').select('app_pin_hash');
-  assert(Boolean(pinHash.error), `${label} cannot select app_pin_hash column`);
+  // Cannot select any PIN security columns
+  for (const col of ['app_pin_hash', 'pin_failed_attempts', 'pin_locked_until']) {
+    const res = await client.from('profiles').select(col);
+    assert(Boolean(res.error), `${label} cannot select profiles.${col}`);
+  }
 
   // Cannot promote self to owner
   const promote = await client
@@ -209,7 +190,7 @@ async function testStaffRole(label, username, password) {
     .eq('id', login.data.user.id);
   assert(Boolean(promote.error), `${label} cannot promote self to owner`);
 
-  // Cannot insert a new owner profile
+  // Cannot insert an owner profile
   const insertOwner = await client.from('profiles').insert({
     id: login.data.user.id,
     username: 'fakeowner',
@@ -227,7 +208,7 @@ async function testStaffRole(label, username, password) {
   });
   assert(Boolean(createShop.error), `${label} cannot create shops`);
 
-  // Cannot call create-staff Edge Function
+  // Cannot invoke staff Edge Functions
   const fnRes = await client.functions.invoke('create-staff', {
     body: {
       username: 'hackedstaff',
@@ -238,6 +219,24 @@ async function testStaffRole(label, username, password) {
     },
   });
   assert(Boolean(fnRes.error), `${label} cannot invoke create-staff Edge Function`);
+
+  // PIN brute-force test: 6 wrong PINs lock the PIN
+  const setPin = await client.rpc('set_app_pin', { p_pin: '4829' });
+  assert(!setPin.error, `${label} can set own App PIN`);
+  for (let i = 1; i <= 5; i += 1) {
+    const wrong = await client.rpc('verify_app_pin', { p_pin: '0000' });
+    assert(!wrong.error && wrong.data === false, `${label} wrong PIN attempt ${i} rejected`);
+  }
+  const sixthCorrect = await client.rpc('verify_app_pin', { p_pin: '4829' });
+  assert(
+    !sixthCorrect.error && sixthCorrect.data === false,
+    `${label} 6th attempt (even with correct PIN) rejected during 15-minute lockout`,
+  );
+  const pinAvailable = await client.rpc('has_app_pin');
+  assert(
+    !pinAvailable.error && pinAvailable.data === false,
+    `${label} has_app_pin() returns false while locked`,
+  );
 
   await client.auth.signOut();
 }
@@ -250,7 +249,7 @@ async function main() {
     await testOwnerAal1Restrictions(process.env.TEST_OWNER_EMAIL, process.env.TEST_OWNER_PASSWORD);
   } else {
     console.log(
-      'INFO: Skipping Owner aal1 CLI check (set TEST_OWNER_EMAIL/TEST_OWNER_PASSWORD to run).',
+      'INFO: Skipping Owner aal1 CLI check (use supabase/tests/02_test_owner_aal1.sql in SQL Editor).',
     );
   }
 
