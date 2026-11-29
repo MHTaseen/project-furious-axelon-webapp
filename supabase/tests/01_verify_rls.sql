@@ -120,17 +120,29 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: PIN security columns exposed to client roles: %', v_exposed_pin_cols;
   END IF;
 
-  -- 8. product_variants.stock_qty must NEVER be directly updatable by `authenticated`
+  -- 8. product_variants.stock_qty must NEVER have direct INSERT or UPDATE privilege
   IF EXISTS (
     SELECT 1
     FROM information_schema.column_privileges
     WHERE table_schema = 'public'
       AND table_name = 'product_variants'
       AND column_name = 'stock_qty'
-      AND privilege_type = 'UPDATE'
+      AND privilege_type IN ('INSERT', 'UPDATE')
       AND grantee IN ('PUBLIC', 'anon', 'authenticated')
   ) THEN
-    RAISE EXCEPTION 'SECURITY FAILURE: product_variants.stock_qty has direct UPDATE privilege granted';
+    RAISE EXCEPTION 'SECURITY FAILURE: product_variants.stock_qty has direct INSERT or UPDATE privilege granted';
+  END IF;
+
+  -- 9. stock_batches must NEVER have direct INSERT or UPDATE privilege for client roles
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND table_name = 'stock_batches'
+      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: stock_batches has direct write privilege granted to client roles';
   END IF;
 
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';

@@ -136,6 +136,15 @@ This document records architectural, tooling, security, and implementation decis
 - **Decision:** Configured `product-photos` bucket (`file_size_limit = 2097152`, `allowed_mime_types = ['image/jpeg','image/png','image/webp']`, public read for Stage 9 catalog display) with `storage.objects` RLS requiring `private.is_shop_manager_or_owner(folder_shop_id)` for INSERT/UPDATE and `private.is_owner_aal2()` for DELETE. Client compresses via Canvas to `.webp` with `crypto.randomUUID()` names.
 - **Reason:** Enforces file type, size, and shop-scoped role restrictions on both client and Supabase Storage server.
 
+### D-018: Database-Enforced Cross-Shop Integrity, Insert Ledger Protection & Audit Forgery Guards (ALL Stages)
+
+- **Context:** Security review of Stage 2 migration `0003_stage2_products.sql` identified four invariants that must hold across Stage 2 and **all future stages**:
+  1. **Cross-shop integrity:** Every shop-scoped parent table carries `UNIQUE (shop_id, id)`, and every child table enforces `FOREIGN KEY (shop_id, <parent_id>) REFERENCES <parent>(shop_id, id)` so no child row can ever reference a parent in another shop.
+  2. **Ledger bypass protection on INSERT and UPDATE:** `product_variants.stock_qty` is omitted from BOTH `INSERT` and `UPDATE` column grants and guarded by `BEFORE INSERT OR UPDATE` trigger `enforce_variant_stock_ledger()` (opening stock must always enter via `stock_movements`). `stock_batches` is `SELECT`-only for `authenticated` and guarded by `enforce_stock_batch_ledger()` so batches are written only inside authorized stock RPCs.
+  3. **Audit forgery prevention on INSERT:** Reusable `BEFORE INSERT` triggers `enforce_insert_created_by()` (overwrites `NEW.created_by := auth.uid()` whenever `auth.uid() IS NOT NULL`) and `enforce_insert_not_deleted()` (forces `NEW.deleted_at := NULL; NEW.deleted_by := NULL;`) are attached to every Stage 2 table and MUST be attached to every future table.
+  4. **Manual stock adjustment guards (`adjust_stock`):** Blocks manual negative adjustments that would drop `stock_qty` below zero, and when `products.track_serials = true`, requires whole-number quantity and an exact match between serial count and added quantity.
+- **Reason:** Eliminates cross-tenant relational corruption, stock ledger spoofing, fake audit attribution, and invalid serial/negative manual adjustments directly inside PostgreSQL.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

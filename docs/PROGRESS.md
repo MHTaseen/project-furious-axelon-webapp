@@ -61,7 +61,7 @@
 
 ## Stage 2 — Products
 
-- [x] Database migrations & RLS (`0003_stage2_products.sql`): categories (with sub-categories), brands, units, custom fields, products, product_variants, `variant_costs` (restricted from cashiers at DB level), combo_items, stock_batches (expiry), serial_numbers, stock_movements (immutable ledger-only enforcement), price_history (buying hidden from cashiers), explicit least-privilege grants
+- [x] Database migrations & RLS (`0003_stage2_products.sql`): categories (with sub-categories), brands, units, custom fields, products, product_variants, `variant_costs` (restricted from cashiers at DB level), combo_items, stock_batches (expiry, RPC-only), serial_numbers, stock_movements (immutable ledger-only enforcement on INSERT & UPDATE), price_history (buying hidden from cashiers), composite cross-shop FKs, audit forgery guards (`created_by`/`deleted_at`), negative-stock & serial-count checks, explicit least-privilege grants
 - [x] Product CRUD with uniform variant model & Size × Color variant grid (`ProductFormDialog`, `VariantGridHelper`)
 - [x] Shop-specific default fields (Bike: part number, compatible bikes, warranty; Clothing: size, color, fabric) + dynamic custom fields (`CatalogSettingsDialog`)
 - [x] Product photo upload (jpg/png/webp, max 2 MB, client Canvas resize/compress, random UUID names, Storage bucket & RLS)
