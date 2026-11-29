@@ -22,6 +22,7 @@ import {
 import { parseCommaList } from '@/features/products/schemas';
 import type { ShopCatalogMeta } from '@/features/products/types';
 import type { CustomFieldType } from '@/lib/database.types';
+import { mapDatabaseError } from '@/lib/errors';
 
 interface CatalogSettingsDialogProps {
   open: boolean;
@@ -75,7 +76,7 @@ export function CatalogSettingsDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {
@@ -95,7 +96,7 @@ export function CatalogSettingsDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {
@@ -117,7 +118,7 @@ export function CatalogSettingsDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {
@@ -152,7 +153,7 @@ export function CatalogSettingsDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {

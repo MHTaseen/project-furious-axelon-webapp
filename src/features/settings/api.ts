@@ -111,6 +111,16 @@ export async function resetStaffPassword(payload: {
   return invokeOwnerFunction<{ id: string; reset: boolean }>('reset-staff-password', payload);
 }
 
+export async function deleteStaffAccount(payload: {
+  user_id: string;
+  confirm_username: string;
+}): Promise<{ id: string; mode: 'hard_deleted' | 'anonymized_deleted' }> {
+  return invokeOwnerFunction<{ id: string; mode: 'hard_deleted' | 'anonymized_deleted' }>(
+    'delete-staff',
+    payload,
+  );
+}
+
 export async function updateShopAccentColor(shopId: string, accentColor: string): Promise<ShopRow> {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured');

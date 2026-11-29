@@ -14,19 +14,29 @@ const PRESET_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const PRESET_COLORS = ['Black', 'White', 'Navy', 'Red', 'Olive', 'Grey'];
 
 interface VariantGridHelperProps {
+  defaultBuyingPrice?: number;
+  defaultRetailPrice?: number;
+  defaultWholesalePrice?: number;
+  defaultOpeningStock?: number;
   onGenerate: (variants: VariantInputValues[]) => void;
 }
 
-export function VariantGridHelper({ onGenerate }: VariantGridHelperProps) {
+export function VariantGridHelper({
+  defaultBuyingPrice = 0,
+  defaultRetailPrice = 0,
+  defaultWholesalePrice = 0,
+  defaultOpeningStock = 0,
+  onGenerate,
+}: VariantGridHelperProps) {
   const { t } = useTranslation();
   const [selectedSizes, setSelectedSizes] = React.useState<string[]>(['M', 'L', 'XL']);
   const [selectedColors, setSelectedColors] = React.useState<string[]>(['Black', 'Navy']);
   const [extraColors, setExtraColors] = React.useState('');
   const [fabric, setFabric] = React.useState('');
-  const [buyingPrice, setBuyingPrice] = React.useState('0');
-  const [retailPrice, setRetailPrice] = React.useState('0');
-  const [wholesalePrice, setWholesalePrice] = React.useState('0');
-  const [openingStock, setOpeningStock] = React.useState('0');
+  const [buyingPrice, setBuyingPrice] = React.useState(() => String(defaultBuyingPrice));
+  const [retailPrice, setRetailPrice] = React.useState(() => String(defaultRetailPrice));
+  const [wholesalePrice, setWholesalePrice] = React.useState(() => String(defaultWholesalePrice));
+  const [openingStock, setOpeningStock] = React.useState(() => String(defaultOpeningStock));
 
   const toggleItem = (list: string[], item: string, setter: (next: string[]) => void) => {
     setter(list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);

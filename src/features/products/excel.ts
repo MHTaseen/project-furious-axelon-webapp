@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type { CustomFieldDefinitionRow } from '@/lib/database.types';
+import { getDhakaISODate } from '@/lib/format';
 import { parseCommaList } from '@/features/products/schemas';
 import type { ExcelPreviewRow, ProductWithDetails } from '@/features/products/types';
 
@@ -7,7 +8,7 @@ function cellToString(val: ExcelJS.CellValue): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'string') return val.trim();
   if (typeof val === 'number' || typeof val === 'boolean') return String(val);
-  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  if (val instanceof Date) return getDhakaISODate(val);
   if (typeof val === 'object') {
     if ('text' in val && typeof val.text === 'string') return val.text.trim();
     if ('result' in val && val.result !== undefined && val.result !== null) {
@@ -375,6 +376,6 @@ export async function exportProductsToExcel(
 
   const buffer = await workbook.xlsx.writeBuffer();
   const safeSlug = shopName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = getDhakaISODate(new Date());
   downloadWorkbook(buffer as ArrayBuffer, `products-${safeSlug}-${dateStr}.xlsx`);
 }

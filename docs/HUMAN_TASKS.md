@@ -30,7 +30,25 @@ These are tasks that only **you** (the store owner) can do because they require 
 
 ---
 
-## Stage 2 — Products Migration & Security Verification
+## Stage 2 Follow-up — Permanent Staff Delete Migration & Edge Function
+
+Run these SQL files in **Supabase Dashboard → SQL Editor** in this **exact order**:
+
+1. **`supabase/migrations/0004_staff_delete_and_fixes.sql`** — enables permanent staff deletion with history preservation (`"Name (deleted)"`) and repoints `created_by`/`deleted_by` FKs to `public.profiles`. Confirm **Success**.
+2. **`supabase/tests/01_verify_rls.sql`** — confirms RLS, policies, zero `anon` grants, `private` helpers, and zero `PUBLIC`/`anon` function `EXECUTE`. Confirm **Success**.
+3. **`supabase/tests/05_test_staff_delete_security.sql`** — proves owner cannot be deleted, client roles cannot call the delete helper, clean staff are hard-deleted, and staff with history are anonymized as `"Name (deleted)"` with reusable usernames (rolls back cleanly). Confirm **Success**.
+
+Then deploy the new Edge Function (in PowerShell inside `E:\Project Furious Axelon Webapp`):
+
+```powershell
+npx supabase functions deploy delete-staff --use-api
+```
+
+Check **Advisors → Security Advisor → Refresh**: still **0 errors** and the exact same **13 expected warnings** (zero new warnings!).
+
+---
+
+## Stage 2 — Products Migration & Security Verification (COMPLETED ✅)
 
 Run these SQL files in **Supabase Dashboard → SQL Editor** in this **exact order**:
 

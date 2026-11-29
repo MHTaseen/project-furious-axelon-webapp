@@ -16,6 +16,7 @@ import { bulkImportProductsRpc } from '@/features/products/api';
 import { downloadImportTemplate, parseAndValidateExcelFile } from '@/features/products/excel';
 import type { ExcelPreviewRow } from '@/features/products/types';
 import type { CustomFieldDefinitionRow, ShopRow } from '@/lib/database.types';
+import { mapDatabaseError } from '@/lib/errors';
 import { formatBDT } from '@/lib/format';
 
 interface ExcelImportDialogProps {
@@ -76,7 +77,7 @@ export function ExcelImportDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : t('products.excelImportFailed'),
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {

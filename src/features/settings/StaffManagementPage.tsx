@@ -1,7 +1,16 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Pencil, RefreshCw, Search, UserCheck, UserPlus, UserX } from 'lucide-react';
+import {
+  KeyRound,
+  Pencil,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  UserX,
+} from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -28,6 +37,7 @@ import {
 } from '@/features/auth/schemas';
 import {
   createStaffAccount,
+  deleteStaffAccount,
   fetchStaffList,
   resetStaffPassword,
   setStaffActiveStatus,
@@ -36,6 +46,7 @@ import {
 } from '@/features/settings/api';
 import { StaffFormDialog } from '@/features/settings/components/StaffFormDialog';
 import { useShop } from '@/features/shops/ShopProvider';
+import { mapDatabaseError } from '@/lib/errors';
 import { formatBDPhoneDisplay } from '@/lib/format';
 
 export function StaffManagementPage() {
@@ -50,6 +61,9 @@ export function StaffManagementPage() {
   const [editingStaff, setEditingStaff] = React.useState<StaffMemberWithShops | null>(null);
   const [toggleTarget, setToggleTarget] = React.useState<StaffMemberWithShops | null>(null);
   const [resetTarget, setResetTarget] = React.useState<StaffMemberWithShops | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<StaffMemberWithShops | null>(null);
+  const [deleteConfirmInput, setDeleteConfirmInput] = React.useState('');
+  const [deletingStaff, setDeletingStaff] = React.useState(false);
   const [statusUpdating, setStatusUpdating] = React.useState(false);
 
   const staffQuery = useQuery({
@@ -91,6 +105,7 @@ export function StaffManagementPage() {
 
   const refreshList = async () => {
     await queryClient.invalidateQueries({ queryKey: ['staff-list'] });
+    await queryClient.refetchQueries({ queryKey: ['staff-list'] });
   };
 
   const handleCreate = async (values: CreateStaffFormValues) => {
@@ -101,7 +116,7 @@ export function StaffManagementPage() {
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : t('staff.actionFailed'),
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
       throw err;
@@ -116,7 +131,7 @@ export function StaffManagementPage() {
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : t('staff.actionFailed'),
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
       throw err;
@@ -140,7 +155,7 @@ export function StaffManagementPage() {
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : t('staff.actionFailed'),
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {
@@ -160,9 +175,46 @@ export function StaffManagementPage() {
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : t('staff.actionFailed'),
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
+    }
+  };
+
+  const handleConfirmDeleteStaff = async () => {
+    if (!deleteTarget) return;
+    if (deleteConfirmInput.trim().toLowerCase() !== deleteTarget.username.toLowerCase()) {
+      showToast({
+        title: t('common.errorTitle'),
+        description: t('staff.deleteUsernameMismatch'),
+        variant: 'error',
+      });
+      return;
+    }
+    setDeletingStaff(true);
+    try {
+      const res = await deleteStaffAccount({
+        user_id: deleteTarget.id,
+        confirm_username: deleteConfirmInput.trim().toLowerCase(),
+      });
+      showToast({
+        title:
+          res.mode === 'anonymized_deleted'
+            ? t('staff.deleteSuccessHistoryPreserved', { name: deleteTarget.full_name })
+            : t('staff.deleteSuccessClean'),
+        variant: 'success',
+      });
+      setDeleteTarget(null);
+      setDeleteConfirmInput('');
+      await refreshList();
+    } catch (err) {
+      showToast({
+        title: t('common.errorTitle'),
+        description: mapDatabaseError(err, t),
+        variant: 'error',
+      });
+    } finally {
+      setDeletingStaff(false);
     }
   };
 
@@ -298,7 +350,7 @@ export function StaffManagementPage() {
                       </Button>
                       <Button
                         type="button"
-                        variant={member.is_active ? 'destructive' : 'secondary'}
+                        variant={member.is_active ? 'outline' : 'secondary'}
                         size="sm"
                         onClick={() => setToggleTarget(member)}
                       >
@@ -310,6 +362,18 @@ export function StaffManagementPage() {
                         <span>
                           {member.is_active ? t('staff.deactivate') : t('staff.reactivate')}
                         </span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteTarget(member);
+                          setDeleteConfirmInput('');
+                        }}
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                        <span>{t('staff.deletePermanent')}</span>
                       </Button>
                     </div>
                   ) : null}
@@ -413,6 +477,66 @@ export function StaffManagementPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Permanent Delete Staff Dialog (requires typing exact username) */}
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setDeleteTarget(null);
+            setDeleteConfirmInput('');
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('staff.deletePermanentTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('staff.deletePermanentBody', {
+                name: deleteTarget?.full_name ?? '',
+                username: deleteTarget?.username ?? '',
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="delete-staff-confirm">
+              {t('staff.typeUsernameToConfirm', { username: deleteTarget?.username ?? '' })}
+            </Label>
+            <Input
+              id="delete-staff-confirm"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={deleteConfirmInput}
+              onChange={(e) => setDeleteConfirmInput(e.target.value)}
+              placeholder={deleteTarget?.username ?? ''}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteConfirmInput('');
+              }}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={
+                deletingStaff ||
+                deleteConfirmInput.trim().toLowerCase() !==
+                  (deleteTarget?.username ?? '').toLowerCase()
+              }
+              onClick={() => void handleConfirmDeleteStaff()}
+            >
+              {deletingStaff ? t('common.saving') : t('staff.deletePermanentConfirmButton')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

@@ -29,7 +29,8 @@ import {
   type StockAdjustmentValues,
 } from '@/features/products/schemas';
 import type { ProductWithDetails } from '@/features/products/types';
-import { formatBDT, formatDhakaDate, formatDhakaDateTime } from '@/lib/format';
+import { mapDatabaseError } from '@/lib/errors';
+import { formatBDT, formatDhakaDate, formatDhakaDateTime, formatQty } from '@/lib/format';
 
 interface ProductDetailDialogProps {
   product: ProductWithDetails | null;
@@ -57,6 +58,7 @@ export function ProductDetailDialog({
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [showAdjustForm, setShowAdjustForm] = React.useState(false);
+  const [adjustInlineError, setAdjustInlineError] = React.useState<string | null>(null);
 
   const variantIds = React.useMemo(
     () => (product ? product.variants.map((v) => v.id) : []),
@@ -85,9 +87,29 @@ export function ProductDetailDialog({
 
   React.useEffect(() => {
     if (product?.variants[0]) {
+      const currentVariantId = adjustForm.getValues('variant_id');
+      const stillExists = product.variants.some((v) => v.id === currentVariantId);
+      if (!stillExists) {
+        adjustForm.setValue('variant_id', product.variants[0].id);
+      }
+    }
+  }, [product, adjustForm]);
+
+  if (!product) return null;
+
+  const handleAdjust = async (values: StockAdjustmentValues) => {
+    setAdjustInlineError(null);
+    if (!Number.isFinite(values.quantity) || values.quantity <= 0) {
+      setAdjustInlineError(t('errors.quantityMustBePositive'));
+      return;
+    }
+
+    try {
+      await adjustVariantStock(product.shop_id, values);
+      showToast({ title: t('products.stockUpdated'), variant: 'success' });
       adjustForm.reset({
-        variant_id: product.variants[0].id,
-        direction: 'in',
+        variant_id: values.variant_id,
+        direction: values.direction,
         quantity: 1,
         movement_type: 'adjustment',
         note: '',
@@ -95,22 +117,16 @@ export function ProductDetailDialog({
         batch_code: '',
         serials_text: '',
       });
-    }
-  }, [product, adjustForm]);
-
-  if (!product) return null;
-
-  const handleAdjust = async (values: StockAdjustmentValues) => {
-    try {
-      await adjustVariantStock(product.shop_id, values);
-      showToast({ title: t('products.stockUpdated'), variant: 'success' });
       setShowAdjustForm(false);
-      await detailQuery.refetch();
-      await onChanged();
+      await Promise.all([detailQuery.refetch(), onChanged()]);
     } catch (err) {
+      const friendly = mapDatabaseError(err, t, {
+        unitShort: product.unit?.short_name,
+      });
+      setAdjustInlineError(friendly);
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: friendly,
         variant: 'error',
       });
     }
@@ -126,7 +142,7 @@ export function ProductDetailDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {
@@ -193,7 +209,10 @@ export function ProductDetailDialog({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => setShowAdjustForm((v) => !v)}
+                  onClick={() => {
+                    setAdjustInlineError(null);
+                    setShowAdjustForm((v) => !v);
+                  }}
                 >
                   <ArrowDownUp className="size-4" aria-hidden="true" />
                   <span>{t('products.adjustStock')}</span>
@@ -228,7 +247,7 @@ export function ProductDetailDialog({
                       {t('products.wholesaleShort')}: {formatBDT(v.wholesale_price)}
                     </span>
                     <Badge variant={v.stock_qty <= 0 ? 'warning' : 'success'}>
-                      {v.stock_qty} {product.unit?.short_name ?? ''}
+                      {formatQty(v.stock_qty)} {product.unit?.short_name ?? ''}
                     </Badge>
                   </div>
                 </div>
@@ -244,47 +263,91 @@ export function ProductDetailDialog({
               noValidate
             >
               <p className="text-sm font-semibold">{t('products.adjustStockTitle')}</p>
+
+              {adjustInlineError ? (
+                <div
+                  role="alert"
+                  className="bg-destructive/10 text-destructive border-destructive/30 rounded-lg border p-3 text-sm"
+                >
+                  {adjustInlineError}
+                </div>
+              ) : null}
+
               <div className="grid gap-3 sm:grid-cols-3">
-                <select
-                  className="border-input bg-background flex min-h-11 rounded-lg border px-3 text-sm"
-                  {...adjustForm.register('variant_id')}
-                >
-                  {product.variants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.variant_name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="border-input bg-background flex min-h-11 rounded-lg border px-3 text-sm"
-                  {...adjustForm.register('direction')}
-                >
-                  <option value="in">{t('products.stockIn')}</option>
-                  <option value="out">{t('products.stockOut')}</option>
-                </select>
-                <Input
-                  type="number"
-                  min={0.001}
-                  step="0.001"
-                  placeholder="Qty"
-                  {...adjustForm.register('quantity')}
-                />
+                <div className="space-y-1">
+                  <Label htmlFor="adj-variant">{t('products.variantShort')}</Label>
+                  <select
+                    id="adj-variant"
+                    className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-sm"
+                    {...adjustForm.register('variant_id')}
+                  >
+                    {product.variants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.variant_name} ({formatQty(v.stock_qty)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="adj-dir">{t('products.directionLabel')}</Label>
+                  <select
+                    id="adj-dir"
+                    className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-sm"
+                    {...adjustForm.register('direction')}
+                  >
+                    <option value="in">{t('products.stockIn')}</option>
+                    <option value="out">{t('products.stockOut')}</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="adj-qty">{t('products.quantityLabel')} *</Label>
+                  <Input
+                    id="adj-qty"
+                    type="number"
+                    min={product.unit?.allow_decimal ? 0.001 : 1}
+                    step={product.unit?.allow_decimal ? '0.001' : '1'}
+                    inputMode="decimal"
+                    placeholder="1"
+                    onKeyDown={(e) => {
+                      if (['-', '+', 'e', 'E'].includes(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    {...adjustForm.register('quantity')}
+                  />
+                  {adjustForm.formState.errors.quantity ? (
+                    <p className="text-destructive text-xs">{t('errors.quantityMustBePositive')}</p>
+                  ) : null}
+                </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <select
-                  className="border-input bg-background flex min-h-11 rounded-lg border px-3 text-sm"
-                  {...adjustForm.register('movement_type')}
-                >
-                  <option value="adjustment">{t('products.moveAdjustment')}</option>
-                  <option value="opening">{t('products.moveOpening')}</option>
-                  <option value="damage">{t('products.moveDamage')}</option>
-                  <option value="stock_count">{t('products.moveStockCount')}</option>
-                </select>
-                <Input
-                  placeholder={t('products.adjustmentNotePlaceholder')}
-                  {...adjustForm.register('note')}
-                />
+                <div className="space-y-1">
+                  <Label htmlFor="adj-type">{t('products.movementTypeLabel')}</Label>
+                  <select
+                    id="adj-type"
+                    className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-sm"
+                    {...adjustForm.register('movement_type')}
+                  >
+                    <option value="adjustment">{t('products.moveAdjustment')}</option>
+                    <option value="opening">{t('products.moveOpening')}</option>
+                    <option value="damage">{t('products.moveDamage')}</option>
+                    <option value="stock_count">{t('products.moveStockCount')}</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="adj-note">{t('products.reasonLabel')} *</Label>
+                  <Input
+                    id="adj-note"
+                    placeholder={t('products.adjustmentNotePlaceholder')}
+                    {...adjustForm.register('note')}
+                  />
+                  {adjustForm.formState.errors.note ? (
+                    <p className="text-destructive text-xs">{t('errors.noteRequired')}</p>
+                  ) : null}
+                </div>
               </div>
 
               {product.track_expiry ? (
@@ -326,7 +389,7 @@ export function ProductDetailDialog({
                   <div className="flex flex-wrap gap-2">
                     {detailQuery.data.batches.map((b) => (
                       <Badge key={b.id} variant="outline">
-                        {formatDhakaDate(b.expiry_date, locale)} · {b.qty_remaining}
+                        {formatDhakaDate(b.expiry_date, locale)} · {formatQty(b.qty_remaining)}
                       </Badge>
                     ))}
                   </div>
@@ -382,8 +445,10 @@ export function ProductDetailDialog({
                       <li key={m.id} className="flex items-center justify-between py-2">
                         <span>
                           <strong>{m.movement_type}</strong> (
-                          {m.qty_change > 0 ? `+${m.qty_change}` : m.qty_change} → {m.qty_after})
-                          {m.note ? ` · ${m.note}` : ''}
+                          {m.qty_change > 0
+                            ? `+${formatQty(m.qty_change)}`
+                            : formatQty(m.qty_change)}{' '}
+                          → {formatQty(m.qty_after)}){m.note ? ` · ${m.note}` : ''}
                         </span>
                         <span className="text-muted-foreground">
                           {formatDhakaDateTime(m.created_at, locale)}

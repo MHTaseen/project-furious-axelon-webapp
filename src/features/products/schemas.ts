@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Json, UnitRow } from '@/lib/database.types';
 
 const nonNegativeMoney = z.coerce
   .number()
@@ -162,4 +163,37 @@ export function parseCommaList(raw: string): string[] {
     .map((s) => s.trim())
     .filter(Boolean);
   return [...new Set(items)];
+}
+
+/**
+ * Always picks "Pieces" (pcs) as the default unit instead of alphabetical first ("Dozens").
+ */
+export function findDefaultUnitId(units: UnitRow[]): string | null {
+  const pieces = units.find(
+    (u) => u.name.trim().toLowerCase() === 'pieces' || u.short_name.trim().toLowerCase() === 'pcs',
+  );
+  return pieces?.id ?? units[0]?.id ?? null;
+}
+
+/**
+ * Safely extracts dropdown options from jsonb `custom_field_definitions.options`.
+ */
+export function parseDropdownOptions(raw: Json): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item).trim()).filter(Boolean);
+      }
+    } catch {
+      return raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
 }

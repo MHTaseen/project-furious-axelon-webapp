@@ -145,6 +145,23 @@ This document records architectural, tooling, security, and implementation decis
   4. **Manual stock adjustment guards (`adjust_stock`):** Blocks manual negative adjustments that would drop `stock_qty` below zero, and when `products.track_serials = true`, requires whole-number quantity and an exact match between serial count and added quantity.
 - **Reason:** Eliminates cross-tenant relational corruption, stock ledger spoofing, fake audit attribution, and invalid serial/negative manual adjustments directly inside PostgreSQL.
 
+### D-019: Permanent Staff Deletion with History Preservation (`0004_staff_delete_and_fixes.sql` + `delete-staff`)
+
+- **Context:** The owner needs the ability to permanently delete a staff account (owner `aal2` only, confirmed by typing the staff username) while never losing historical attribution if that staff member already created records.
+- **Decision:**
+  - Dropped `ON DELETE CASCADE` on `public.profiles(id) -> auth.users(id)` and repointed `created_by` / `deleted_by` foreign keys on all Stage 1 and Stage 2 tables from `auth.users(id)` to `public.profiles(id) ON DELETE SET NULL`.
+  - Added `service_role`-only function `public.prepare_staff_permanent_delete(p_user_id, p_owner_id)` (revoked from `PUBLIC`, `anon`, and `authenticated` — adds **zero** Security Advisor warnings) and new `delete-staff` Edge Function (guarded by `requireOwnerAal2`, refusing `role = 'owner'`, requiring exact `confirm_username` match):
+    - If staff has **no** business/audit records: hard-deletes `shop_members`, `profiles`, and `auth.users`.
+    - If staff **has** records: removes `shop_members`, permanently deletes `auth.users` login, renames `username` to `deleted_<id_prefix>` so the original username is immediately reusable, marks `full_name = '<Name> (deleted)'`, clears phone/PIN, sets `is_active = false` and `deleted_at = now()`.
+  - **Rule for all future stages:** Every new table's `created_by` and `deleted_by` columns MUST reference `public.profiles(id) ON DELETE SET NULL` (and `prepare_staff_permanent_delete` will be extended in later stages to include sales/purchases/expenses tables before hard-deleting).
+- **Reason:** Guarantees zero orphaned foreign keys, immediate username reuse, permanent login removal, and intact historical records.
+
+### D-020: Strict `Asia/Dhaka` Date Policy Across All Exports, Labels, Filenames, and Filters
+
+- **Context:** JavaScript `Date.toISOString()` uses UTC, which showed the previous calendar day between 12:00 AM and 6:00 AM Bangladesh time (`UTC+6`).
+- **Decision:** Added `getDhakaISODate()` and `getDhakaCompactDate()` in `src/lib/format.ts` using `Intl.DateTimeFormat` locked to `Asia/Dhaka`. Every export filename, barcode date, report date, receipt, label, and ledger timestamp MUST use these helpers and NEVER `.toISOString().slice(0, 10)`.
+- **Reason:** Ensures Bangladesh local dates are always accurate 24/7 regardless of device timezone or time of day.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

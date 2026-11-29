@@ -1,7 +1,7 @@
 import * as React from 'react';
 import JsBarcode from 'jsbarcode';
 import { jsPDF } from 'jspdf';
-import { formatBDT } from '@/lib/format';
+import { formatBDT, getDhakaCompactDate } from '@/lib/format';
 
 export type BarcodeLabelSize = '50x25' | '38x25' | 'a4_3x8';
 
@@ -23,14 +23,11 @@ export function generateCode128Value(prefix = 'FA'): string {
       .replace(/[^A-Z0-9]/gi, '')
       .toUpperCase()
       .slice(0, 3) || 'FA';
-  const now = new Date();
-  const yy = String(now.getFullYear()).slice(-2);
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const dd = String(now.getDate()).padStart(2, '0');
+  const yymmdd = getDhakaCompactDate(new Date());
   const randBuf = new Uint32Array(1);
   crypto.getRandomValues(randBuf);
   const rand = String((randBuf[0] ?? 0) % 100000).padStart(5, '0');
-  return `${cleanPrefix}${yy}${mm}${dd}${rand}`;
+  return `${cleanPrefix}${yymmdd}${rand}`;
 }
 
 /**

@@ -49,7 +49,7 @@ import type {
   StockStatusFilter,
 } from '@/features/products/types';
 import { useShop } from '@/features/shops/ShopProvider';
-import { formatBDT } from '@/lib/format';
+import { formatBDT, formatQty, getDhakaISODate } from '@/lib/format';
 
 const PAGE_SIZE = 20;
 
@@ -83,7 +83,7 @@ export function ProductsPage() {
   const [scannerOpen, setScannerOpen] = React.useState(false);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingProduct, setEditingProduct] = React.useState<ProductWithDetails | null>(null);
-  const [viewingProduct, setViewingProduct] = React.useState<ProductWithDetails | null>(null);
+  const [viewingProductId, setViewingProductId] = React.useState<string | null>(null);
   const [labelsOpen, setLabelsOpen] = React.useState(false);
   const [importOpen, setImportOpen] = React.useState(false);
   const [catalogSettingsOpen, setCatalogSettingsOpen] = React.useState(false);
@@ -114,6 +114,10 @@ export function ProductsPage() {
 
   const products = React.useMemo(() => productsQuery.data ?? [], [productsQuery.data]);
   const meta = metaQuery.data ?? { categories: [], brands: [], units: [], customFields: [] };
+  const viewingProduct = React.useMemo(
+    () => (viewingProductId ? (products.find((p) => p.id === viewingProductId) ?? null) : null),
+    [products, viewingProductId],
+  );
 
   // Support USB / Bluetooth barcode scanners automatically on the Products screen
   const handleBarcodeDetected = React.useCallback(
@@ -125,7 +129,7 @@ export function ProductsPage() {
         ),
       );
       if (matched) {
-        setViewingProduct(matched);
+        setViewingProductId(matched.id);
       } else {
         setFilters((prev) => ({ ...prev, search: code.trim() }));
         showToast({
@@ -139,12 +143,12 @@ export function ProductsPage() {
 
   useKeyboardBarcodeScanner(
     handleBarcodeDetected,
-    !formOpen && !importOpen && !catalogSettingsOpen && !labelsOpen && !viewingProduct,
+    !formOpen && !importOpen && !catalogSettingsOpen && !labelsOpen && !viewingProductId,
   );
 
   const filteredProducts = React.useMemo(() => {
     const q = filters.search.trim().toLowerCase();
-    const soonThreshold = new Date(renderNow + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const soonThreshold = getDhakaISODate(renderNow + 30 * 24 * 60 * 60 * 1000);
     const deadCutoff = renderNow - filters.deadStockDays * 24 * 60 * 60 * 1000;
 
     const result = products.filter((p) => {
@@ -234,9 +238,14 @@ export function ProductsPage() {
 
   const refreshAll = async () => {
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['shop-catalog-meta', shopId] }),
       queryClient.invalidateQueries({ queryKey: ['shop-products', shopId] }),
       queryClient.invalidateQueries({ queryKey: ['shop-stock-summary', shopId] }),
-      queryClient.invalidateQueries({ queryKey: ['shop-catalog-meta', shopId] }),
+      queryClient.invalidateQueries({ queryKey: ['product-detail'] }),
+    ]);
+    await Promise.all([
+      queryClient.refetchQueries({ queryKey: ['shop-products', shopId] }),
+      queryClient.refetchQueries({ queryKey: ['shop-stock-summary', shopId] }),
     ]);
   };
 
@@ -500,7 +509,7 @@ export function ProductsPage() {
               <Card
                 key={product.id}
                 className="hover:border-primary/40 cursor-pointer transition-colors"
-                onClick={() => setViewingProduct(product)}
+                onClick={() => setViewingProductId(product.id)}
               >
                 <CardContent className="flex items-center gap-4 p-4">
                   {firstPhoto ? (
@@ -557,7 +566,7 @@ export function ProductsPage() {
                         product.is_out_of_stock || product.is_low_stock ? 'warning' : 'success'
                       }
                     >
-                      {product.total_stock} {product.unit?.short_name ?? ''}
+                      {formatQty(product.total_stock)} {product.unit?.short_name ?? ''}
                     </Badge>
                   </div>
                 </CardContent>
@@ -738,9 +747,9 @@ export function ProductsPage() {
       ) : null}
 
       <ProductDetailDialog
-        key={viewingProduct?.id ?? 'none'}
+        key={viewingProductId ?? 'none'}
         product={viewingProduct}
-        onClose={() => setViewingProduct(null)}
+        onClose={() => setViewingProductId(null)}
         canManage={canManage}
         canSeeCosts={canSeeCosts}
         isOwner={isOwner}

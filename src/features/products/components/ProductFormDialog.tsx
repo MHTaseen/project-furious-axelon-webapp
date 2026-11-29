@@ -1,6 +1,16 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Camera, ChevronDown, ChevronUp, ImagePlus, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  CopyCheck,
+  ImagePlus,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -21,12 +31,16 @@ import { CameraScannerDialog } from '@/features/products/components/CameraScanne
 import { VariantGridHelper } from '@/features/products/components/VariantGridHelper';
 import { uploadProductPhoto } from '@/features/products/imageUpload';
 import {
+  findDefaultUnitId,
+  parseDropdownOptions,
   productFormSchema,
   type ProductFormInput,
   type ProductFormValues,
+  type VariantInputValues,
 } from '@/features/products/schemas';
 import type { ProductWithDetails, ShopCatalogMeta } from '@/features/products/types';
-import type { ShopRow } from '@/lib/database.types';
+import type { ShopRow, UnitRow } from '@/lib/database.types';
+import { mapDatabaseError } from '@/lib/errors';
 
 interface ProductFormDialogProps {
   open: boolean;
@@ -37,6 +51,96 @@ interface ProductFormDialogProps {
   editingProduct: ProductWithDetails | null;
   onSaved: () => Promise<void>;
   onMetaChanged: () => Promise<void>;
+}
+
+function buildInitialValues(
+  editingProduct: ProductWithDetails | null,
+  units: UnitRow[],
+): ProductFormInput {
+  if (editingProduct) {
+    const cfObj =
+      editingProduct.custom_fields &&
+      typeof editingProduct.custom_fields === 'object' &&
+      !Array.isArray(editingProduct.custom_fields)
+        ? (editingProduct.custom_fields as Record<string, string | number | boolean>)
+        : {};
+    return {
+      id: editingProduct.id,
+      name: editingProduct.name,
+      category_id: editingProduct.category_id,
+      brand_id: editingProduct.brand_id,
+      unit_id: editingProduct.unit_id ?? findDefaultUnitId(units),
+      description: editingProduct.description,
+      notes: editingProduct.notes,
+      product_type: editingProduct.product_type,
+      track_serials: editingProduct.track_serials,
+      track_expiry: editingProduct.track_expiry,
+      part_number: editingProduct.part_number ?? '',
+      compatible_models_text: editingProduct.compatible_models.join(', '),
+      warranty_months: editingProduct.warranty_months ?? '',
+      photo_urls: editingProduct.photo_urls,
+      custom_fields: cfObj,
+      low_stock_alert: editingProduct.low_stock_alert,
+      is_active: editingProduct.is_active,
+      variants: editingProduct.variants.map((v) => ({
+        id: v.id,
+        variant_name: v.variant_name,
+        sku: v.sku ?? '',
+        barcode: v.barcode ?? '',
+        attributes:
+          v.attributes && typeof v.attributes === 'object' && !Array.isArray(v.attributes)
+            ? (v.attributes as Record<string, string>)
+            : {},
+        buying_price: v.buying_price ?? 0,
+        retail_price: v.retail_price,
+        wholesale_price: v.wholesale_price,
+        opening_stock: 0,
+        low_stock_alert: v.low_stock_alert,
+        expiry_date: '',
+        batch_code: '',
+        serial_numbers: [],
+      })),
+      combo_items: editingProduct.combo_items.map((c) => ({
+        component_variant_id: c.component_variant_id,
+        quantity: Number(c.quantity),
+      })),
+    };
+  }
+
+  return {
+    name: '',
+    category_id: null,
+    brand_id: null,
+    unit_id: findDefaultUnitId(units),
+    description: '',
+    notes: '',
+    product_type: 'standard',
+    track_serials: false,
+    track_expiry: false,
+    part_number: '',
+    compatible_models_text: '',
+    warranty_months: '',
+    photo_urls: [],
+    custom_fields: {},
+    low_stock_alert: 5,
+    is_active: true,
+    variants: [
+      {
+        variant_name: 'Default',
+        sku: '',
+        barcode: '',
+        attributes: {},
+        buying_price: 0,
+        retail_price: 0,
+        wholesale_price: 0,
+        opening_stock: 0,
+        expiry_date: '',
+        batch_code: '',
+        serial_numbers: [],
+      },
+    ],
+    combo_items: [],
+  };
 }
 
 export function ProductFormDialog({
@@ -73,154 +177,61 @@ export function ProductFormDialog({
   const [showQuickBrand, setShowQuickBrand] = React.useState(false);
   const [uploadingPhoto, setUploadingPhoto] = React.useState(false);
   const [scanVariantIndex, setScanVariantIndex] = React.useState<number | null>(null);
+  const [bulkBuy, setBulkBuy] = React.useState('');
+  const [bulkRetail, setBulkRetail] = React.useState('');
+  const [bulkWholesale, setBulkWholesale] = React.useState('');
+  const [customFieldError, setCustomFieldError] = React.useState<string | null>(null);
 
   const form = useForm<ProductFormInput, unknown, ProductFormValues>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: {
-      name: '',
-      category_id: null,
-      brand_id: null,
-      unit_id: meta.units[0]?.id ?? null,
-      description: '',
-      notes: '',
-      product_type: 'standard',
-      track_serials: false,
-      track_expiry: false,
-      part_number: '',
-      compatible_models_text: '',
-      warranty_months: '',
-      photo_urls: [],
-      custom_fields: {},
-      low_stock_alert: 5,
-      is_active: true,
-      variants: [
-        {
-          variant_name: 'Default',
-          sku: '',
-          barcode: '',
-          attributes: {},
-          buying_price: 0,
-          retail_price: 0,
-          wholesale_price: 0,
-          opening_stock: 0,
-          expiry_date: '',
-          batch_code: '',
-          serial_numbers: [],
-        },
-      ],
-      combo_items: [],
-    },
+    defaultValues: buildInitialValues(editingProduct, meta.units),
   });
 
   const variantArray = useFieldArray({ control: form.control, name: 'variants' });
   const comboArray = useFieldArray({ control: form.control, name: 'combo_items' });
 
+  const categoryIdWatch = useWatch({ control: form.control, name: 'category_id' });
+  const brandIdWatch = useWatch({ control: form.control, name: 'brand_id' });
+  const unitIdWatch = useWatch({ control: form.control, name: 'unit_id' });
   const productType = useWatch({ control: form.control, name: 'product_type' });
   const trackExpiry = useWatch({ control: form.control, name: 'track_expiry' });
   const photoUrls = useWatch({ control: form.control, name: 'photo_urls' }) ?? [];
   const customFieldsWatch = useWatch({ control: form.control, name: 'custom_fields' }) ?? {};
+  const watchedVariants = useWatch({ control: form.control, name: 'variants' }) ?? [];
 
+  // If units finished loading after dialog opened and unit_id is still empty on a new product, set Pieces
   React.useEffect(() => {
-    if (!open) return;
-    if (editingProduct) {
-      const cfObj =
-        editingProduct.custom_fields &&
-        typeof editingProduct.custom_fields === 'object' &&
-        !Array.isArray(editingProduct.custom_fields)
-          ? (editingProduct.custom_fields as Record<string, string | number | boolean>)
-          : {};
-      form.reset({
-        id: editingProduct.id,
-        name: editingProduct.name,
-        category_id: editingProduct.category_id,
-        brand_id: editingProduct.brand_id,
-        unit_id: editingProduct.unit_id,
-        description: editingProduct.description,
-        notes: editingProduct.notes,
-        product_type: editingProduct.product_type,
-        track_serials: editingProduct.track_serials,
-        track_expiry: editingProduct.track_expiry,
-        part_number: editingProduct.part_number ?? '',
-        compatible_models_text: editingProduct.compatible_models.join(', '),
-        warranty_months: editingProduct.warranty_months ?? '',
-        photo_urls: editingProduct.photo_urls,
-        custom_fields: cfObj,
-        low_stock_alert: editingProduct.low_stock_alert,
-        is_active: editingProduct.is_active,
-        variants: editingProduct.variants.map((v) => ({
-          id: v.id,
-          variant_name: v.variant_name,
-          sku: v.sku ?? '',
-          barcode: v.barcode ?? '',
-          attributes:
-            v.attributes && typeof v.attributes === 'object' && !Array.isArray(v.attributes)
-              ? (v.attributes as Record<string, string>)
-              : {},
-          buying_price: v.buying_price ?? 0,
-          retail_price: v.retail_price,
-          wholesale_price: v.wholesale_price,
-          opening_stock: 0,
-          low_stock_alert: v.low_stock_alert,
-          expiry_date: '',
-          batch_code: '',
-          serial_numbers: [],
-        })),
-        combo_items: editingProduct.combo_items.map((c) => ({
-          component_variant_id: c.component_variant_id,
-          quantity: Number(c.quantity),
-        })),
-      });
-    } else {
-      form.reset({
-        name: '',
-        category_id: null,
-        brand_id: null,
-        unit_id: meta.units[0]?.id ?? null,
-        description: '',
-        notes: '',
-        product_type: 'standard',
-        track_serials: false,
-        track_expiry: false,
-        part_number: '',
-        compatible_models_text: '',
-        warranty_months: '',
-        photo_urls: [],
-        custom_fields: {},
-        low_stock_alert: 5,
-        is_active: true,
-        variants: [
-          {
-            variant_name: 'Default',
-            sku: '',
-            barcode: '',
-            attributes: {},
-            buying_price: 0,
-            retail_price: 0,
-            wholesale_price: 0,
-            opening_stock: 0,
-            expiry_date: '',
-            batch_code: '',
-            serial_numbers: [],
-          },
-        ],
-        combo_items: [],
-      });
+    if (!isEditing && !unitIdWatch && meta.units.length > 0) {
+      const defaultUnit = findDefaultUnitId(meta.units);
+      if (defaultUnit) {
+        form.setValue('unit_id', defaultUnit);
+      }
     }
-  }, [open, editingProduct, meta.units, form]);
+  }, [isEditing, unitIdWatch, meta.units, form]);
+
+  const setCustomFieldValue = (key: string, value: string | number | boolean) => {
+    setCustomFieldError(null);
+    const current = form.getValues('custom_fields') ?? {};
+    form.setValue(
+      'custom_fields',
+      { ...current, [key]: value },
+      { shouldDirty: true, shouldTouch: true },
+    );
+  };
 
   const handleQuickAddCategory = async () => {
     if (!quickCatName.trim()) return;
     try {
       const created = await createCategory(shop.id, quickCatName);
       await onMetaChanged();
-      form.setValue('category_id', created.id);
+      form.setValue('category_id', created.id, { shouldDirty: true });
       setQuickCatName('');
       setShowQuickCat(false);
       showToast({ title: t('products.categoryAdded'), variant: 'success' });
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     }
@@ -231,14 +242,14 @@ export function ProductFormDialog({
     try {
       const created = await createBrand(shop.id, quickBrandName);
       await onMetaChanged();
-      form.setValue('brand_id', created.id);
+      form.setValue('brand_id', created.id, { shouldDirty: true });
       setQuickBrandName('');
       setShowQuickBrand(false);
       showToast({ title: t('products.brandAdded'), variant: 'success' });
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     }
@@ -250,12 +261,12 @@ export function ProductFormDialog({
     setUploadingPhoto(true);
     try {
       const url = await uploadProductPhoto(shop.id, file);
-      form.setValue('photo_urls', [...photoUrls, url]);
+      form.setValue('photo_urls', [...photoUrls, url], { shouldDirty: true });
       showToast({ title: t('products.photoUploaded'), variant: 'success' });
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : undefined,
+        description: err instanceof Error ? err.message : mapDatabaseError(err, t),
         variant: 'error',
       });
     } finally {
@@ -264,7 +275,83 @@ export function ProductFormDialog({
     }
   };
 
+  const handleGenerateGrid = (generated: VariantInputValues[]) => {
+    const current = form.getValues('variants') ?? [];
+    const isSingleUntouchedDefault =
+      !isEditing &&
+      current.length === 1 &&
+      (current[0]?.variant_name ?? '').trim().toLowerCase() === 'default' &&
+      !current[0]?.id;
+
+    if (isSingleUntouchedDefault) {
+      variantArray.replace(generated);
+    } else {
+      const existingNames = new Set(
+        current.map((v) => (v.variant_name ?? '').trim().toLowerCase()),
+      );
+      const uniqueNew = generated.filter(
+        (v) => !existingNames.has(v.variant_name.trim().toLowerCase()),
+      );
+      if (uniqueNew.length > 0) {
+        variantArray.append(uniqueNew);
+      }
+    }
+    setShowVariantGrid(false);
+  };
+
+  const handleApplyPricesToAll = () => {
+    const count = variantArray.fields.length;
+    if (count < 2) return;
+    const hasBuy =
+      bulkBuy.trim() !== '' && Number.isFinite(Number(bulkBuy)) && Number(bulkBuy) >= 0;
+    const hasRetail =
+      bulkRetail.trim() !== '' && Number.isFinite(Number(bulkRetail)) && Number(bulkRetail) >= 0;
+    const hasWholesale =
+      bulkWholesale.trim() !== '' &&
+      Number.isFinite(Number(bulkWholesale)) &&
+      Number(bulkWholesale) >= 0;
+
+    if (!hasBuy && !hasRetail && !hasWholesale) {
+      // Fall back to copying Variant #1 prices into all other variants
+      const first = form.getValues('variants.0');
+      if (!first) return;
+      for (let i = 1; i < count; i += 1) {
+        form.setValue(`variants.${i}.buying_price`, first.buying_price, { shouldDirty: true });
+        form.setValue(`variants.${i}.retail_price`, first.retail_price, { shouldDirty: true });
+        form.setValue(`variants.${i}.wholesale_price`, first.wholesale_price, {
+          shouldDirty: true,
+        });
+      }
+    } else {
+      for (let i = 0; i < count; i += 1) {
+        if (hasBuy) {
+          form.setValue(`variants.${i}.buying_price`, Number(bulkBuy), { shouldDirty: true });
+        }
+        if (hasRetail) {
+          form.setValue(`variants.${i}.retail_price`, Number(bulkRetail), { shouldDirty: true });
+        }
+        if (hasWholesale) {
+          form.setValue(`variants.${i}.wholesale_price`, Number(bulkWholesale), {
+            shouldDirty: true,
+          });
+        }
+      }
+    }
+    showToast({ title: t('products.appliedToAllVariants'), variant: 'success' });
+  };
+
   const onSubmit = async (values: ProductFormValues) => {
+    // Check required custom fields
+    for (const cf of meta.customFields) {
+      if (cf.is_required) {
+        const val = values.custom_fields[cf.field_key];
+        if (val === undefined || val === null || String(val).trim() === '') {
+          setCustomFieldError(t('products.customFieldRequiredError', { label: cf.label }));
+          return;
+        }
+      }
+    }
+
     try {
       await saveProductWithVariants(shop.id, values);
       showToast({
@@ -276,7 +363,7 @@ export function ProductFormDialog({
     } catch (err) {
       showToast({
         title: t('common.errorTitle'),
-        description: err instanceof Error ? err.message : t('products.saveFailed'),
+        description: mapDatabaseError(err, t),
         variant: 'error',
       });
     }
@@ -295,6 +382,8 @@ export function ProductFormDialog({
     }
     return list;
   }, [allProducts, editingProduct]);
+
+  const firstVariant = watchedVariants[0];
 
   return (
     <>
@@ -337,8 +426,10 @@ export function ProductFormDialog({
                 <select
                   id="prod-cat"
                   className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
-                  value={useWatch({ control: form.control, name: 'category_id' }) ?? ''}
-                  onChange={(e) => form.setValue('category_id', e.target.value || null)}
+                  value={categoryIdWatch ?? ''}
+                  onChange={(e) =>
+                    form.setValue('category_id', e.target.value || null, { shouldDirty: true })
+                  }
                 >
                   <option value="">—</option>
                   {meta.categories.map((c) => (
@@ -376,8 +467,10 @@ export function ProductFormDialog({
                 <select
                   id="prod-brand"
                   className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
-                  value={useWatch({ control: form.control, name: 'brand_id' }) ?? ''}
-                  onChange={(e) => form.setValue('brand_id', e.target.value || null)}
+                  value={brandIdWatch ?? ''}
+                  onChange={(e) =>
+                    form.setValue('brand_id', e.target.value || null, { shouldDirty: true })
+                  }
                 >
                   <option value="">—</option>
                   {meta.brands.map((b) => (
@@ -400,14 +493,16 @@ export function ProductFormDialog({
                 ) : null}
               </div>
 
-              {/* Unit */}
+              {/* Unit (defaults to Pieces) */}
               <div className="space-y-1.5">
                 <Label htmlFor="prod-unit">{t('products.unit')}</Label>
                 <select
                   id="prod-unit"
                   className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
-                  value={useWatch({ control: form.control, name: 'unit_id' }) ?? ''}
-                  onChange={(e) => form.setValue('unit_id', e.target.value || null)}
+                  value={unitIdWatch ?? ''}
+                  onChange={(e) =>
+                    form.setValue('unit_id', e.target.value || null, { shouldDirty: true })
+                  }
                 >
                   <option value="">—</option>
                   {meta.units.map((u) => (
@@ -451,80 +546,74 @@ export function ProductFormDialog({
               </div>
             ) : null}
 
-            {/* Shop Custom Fields */}
+            {/* Shop Custom Fields (works identically in Add AND Edit) */}
             {meta.customFields.length > 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {meta.customFields.map((cf) => {
-                  const val = customFieldsWatch[cf.field_key] ?? '';
-                  const opts = Array.isArray(cf.options) ? (cf.options as string[]) : [];
-                  return (
-                    <div key={cf.id} className="space-y-1.5">
-                      <Label htmlFor={`cf-${cf.field_key}`}>
-                        {cf.label}
-                        {cf.is_required ? ' *' : ''}
-                      </Label>
-                      {cf.field_type === 'dropdown' ? (
-                        <select
-                          id={`cf-${cf.field_key}`}
-                          className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
-                          value={String(val)}
-                          onChange={(e) =>
-                            form.setValue('custom_fields', {
-                              ...customFieldsWatch,
-                              [cf.field_key]: e.target.value,
-                            })
-                          }
-                        >
-                          <option value="">—</option>
-                          {opts.map((o) => (
-                            <option key={o} value={o}>
-                              {o}
-                            </option>
-                          ))}
-                        </select>
-                      ) : cf.field_type === 'boolean' ? (
-                        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            className="size-4"
-                            checked={val === true}
-                            onChange={(e) =>
-                              form.setValue('custom_fields', {
-                                ...customFieldsWatch,
-                                [cf.field_key]: e.target.checked,
-                              })
+              <div className="space-y-2">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {meta.customFields.map((cf) => {
+                    const val = customFieldsWatch[cf.field_key] ?? '';
+                    const opts = parseDropdownOptions(cf.options);
+                    return (
+                      <div key={cf.id} className="space-y-1.5">
+                        <Label htmlFor={`cf-${cf.field_key}`}>
+                          {cf.label}
+                          {cf.is_required ? ' *' : ''}
+                        </Label>
+                        {cf.field_type === 'dropdown' ? (
+                          <select
+                            id={`cf-${cf.field_key}`}
+                            className="border-input bg-background flex min-h-11 w-full rounded-lg border px-3 text-base"
+                            value={String(val)}
+                            onChange={(e) => setCustomFieldValue(cf.field_key, e.target.value)}
+                          >
+                            <option value="">—</option>
+                            {opts.map((o) => (
+                              <option key={o} value={o}>
+                                {o}
+                              </option>
+                            ))}
+                          </select>
+                        ) : cf.field_type === 'boolean' ? (
+                          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              checked={val === true}
+                              onChange={(e) => setCustomFieldValue(cf.field_key, e.target.checked)}
+                            />
+                            <span>{cf.label}</span>
+                          </label>
+                        ) : (
+                          <Input
+                            id={`cf-${cf.field_key}`}
+                            type={
+                              cf.field_type === 'number' || cf.field_type === 'decimal'
+                                ? 'number'
+                                : cf.field_type === 'date'
+                                  ? 'date'
+                                  : 'text'
                             }
-                          />
-                          <span>{cf.label}</span>
-                        </label>
-                      ) : (
-                        <Input
-                          id={`cf-${cf.field_key}`}
-                          type={
-                            cf.field_type === 'number' || cf.field_type === 'decimal'
-                              ? 'number'
-                              : cf.field_type === 'date'
-                                ? 'date'
-                                : 'text'
-                          }
-                          step={cf.field_type === 'decimal' ? '0.01' : undefined}
-                          value={String(val)}
-                          onChange={(e) =>
-                            form.setValue('custom_fields', {
-                              ...customFieldsWatch,
-                              [cf.field_key]:
+                            step={cf.field_type === 'decimal' ? '0.01' : undefined}
+                            value={String(val)}
+                            onChange={(e) =>
+                              setCustomFieldValue(
+                                cf.field_key,
                                 cf.field_type === 'number' || cf.field_type === 'decimal'
                                   ? e.target.value === ''
                                     ? ''
                                     : Number(e.target.value)
                                   : e.target.value,
-                            })
-                          }
-                        />
-                      )}
-                    </div>
-                  );
-                })}
+                              )
+                            }
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {customFieldError ? (
+                  <p className="text-destructive text-sm">{customFieldError}</p>
+                ) : null}
               </div>
             ) : null}
 
@@ -541,6 +630,7 @@ export function ProductFormDialog({
                         form.setValue(
                           'photo_urls',
                           photoUrls.filter((_, i) => i !== idx),
+                          { shouldDirty: true },
                         )
                       }
                       className="absolute top-0.5 right-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white"
@@ -568,7 +658,7 @@ export function ProductFormDialog({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-base font-semibold">{t('products.variantsAndPrices')}</Label>
                 <div className="flex flex-wrap gap-2">
-                  {isClothingShop && !isEditing ? (
+                  {isClothingShop ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -588,9 +678,9 @@ export function ProductFormDialog({
                         sku: '',
                         barcode: '',
                         attributes: {},
-                        buying_price: 0,
-                        retail_price: 0,
-                        wholesale_price: 0,
+                        buying_price: Number(firstVariant?.buying_price ?? 0) || 0,
+                        retail_price: Number(firstVariant?.retail_price ?? 0) || 0,
+                        wholesale_price: Number(firstVariant?.wholesale_price ?? 0) || 0,
                         opening_stock: 0,
                         expiry_date: '',
                         batch_code: '',
@@ -606,136 +696,184 @@ export function ProductFormDialog({
 
               {showVariantGrid ? (
                 <VariantGridHelper
-                  onGenerate={(generated) => {
-                    variantArray.replace(generated);
-                    setShowVariantGrid(false);
-                  }}
+                  key={`grid-${firstVariant?.buying_price ?? 0}-${firstVariant?.retail_price ?? 0}-${firstVariant?.wholesale_price ?? 0}`}
+                  defaultBuyingPrice={Number(firstVariant?.buying_price ?? 0) || 0}
+                  defaultRetailPrice={Number(firstVariant?.retail_price ?? 0) || 0}
+                  defaultWholesalePrice={Number(firstVariant?.wholesale_price ?? 0) || 0}
+                  defaultOpeningStock={Number(firstVariant?.opening_stock ?? 0) || 0}
+                  onGenerate={handleGenerateGrid}
                 />
               ) : null}
 
+              {/* Bulk "Apply to all variants" helper when 2+ variants exist */}
+              {variantArray.fields.length >= 2 ? (
+                <div className="bg-muted/30 border-border space-y-2.5 rounded-xl border p-3.5">
+                  <p className="text-xs font-semibold">{t('products.bulkPriceTitle')}</p>
+                  <div className="grid gap-2 sm:grid-cols-4">
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder={t('products.buyingPrice')}
+                      value={bulkBuy}
+                      onChange={(e) => setBulkBuy(e.target.value)}
+                    />
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder={t('products.retailPrice')}
+                      value={bulkRetail}
+                      onChange={(e) => setBulkRetail(e.target.value)}
+                    />
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder={t('products.wholesalePrice')}
+                      value={bulkWholesale}
+                      onChange={(e) => setBulkWholesale(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleApplyPricesToAll}
+                    >
+                      <CopyCheck className="size-4" aria-hidden="true" />
+                      <span>{t('products.applyToAll')}</span>
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
               <div className="space-y-3">
-                {variantArray.fields.map((field, index) => (
-                  <div key={field.id} className="border-border space-y-3 rounded-xl border p-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <Input
-                        placeholder={t('products.variantNamePlaceholder')}
-                        {...form.register(`variants.${index}.variant_name`)}
-                      />
-                      {variantArray.fields.length > 1 && !field.id ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => variantArray.remove(index)}
-                          aria-label={t('products.removeVariant')}
-                        >
-                          <Trash2 className="text-destructive size-4" />
-                        </Button>
-                      ) : null}
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="space-y-1">
-                        <Label>{t('products.buyingPrice')}</Label>
+                {variantArray.fields.map((field, index) => {
+                  const isExistingSavedVariant = Boolean(watchedVariants[index]?.id);
+                  return (
+                    <div key={field.id} className="border-border space-y-3 rounded-xl border p-4">
+                      <div className="flex items-center justify-between gap-2">
                         <Input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          {...form.register(`variants.${index}.buying_price`)}
+                          placeholder={t('products.variantNamePlaceholder')}
+                          {...form.register(`variants.${index}.variant_name`)}
                         />
-                      </div>
-                      <div className="space-y-1">
-                        <Label>{t('products.retailPrice')} *</Label>
-                        <Input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          {...form.register(`variants.${index}.retail_price`)}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label>{t('products.wholesalePrice')}</Label>
-                        <Input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          {...form.register(`variants.${index}.wholesale_price`)}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="space-y-1">
-                        <Label>{t('products.barcodeOptional')}</Label>
-                        <div className="flex gap-1.5">
-                          <Input
-                            placeholder="Optional"
-                            className="font-mono text-sm"
-                            {...form.register(`variants.${index}.barcode`)}
-                          />
+                        {variantArray.fields.length > 1 && !isExistingSavedVariant ? (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="icon"
-                            onClick={() =>
-                              form.setValue(
-                                `variants.${index}.barcode`,
-                                generateCode128Value(shop.invoice_prefix),
-                              )
-                            }
-                            aria-label={t('products.generateBarcode')}
+                            onClick={() => variantArray.remove(index)}
+                            aria-label={t('products.removeVariant')}
                           >
-                            <Sparkles className="size-4" />
+                            <Trash2 className="text-destructive size-4" />
                           </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            onClick={() => setScanVariantIndex(index)}
-                            aria-label={t('products.scanBarcode')}
-                          >
-                            <Camera className="size-4" />
-                          </Button>
-                        </div>
+                        ) : null}
                       </div>
-                      <div className="space-y-1">
-                        <Label>{t('products.skuOptional')}</Label>
-                        <Input
-                          placeholder="SKU-001"
-                          className="font-mono text-sm"
-                          {...form.register(`variants.${index}.sku`)}
-                        />
-                      </div>
-                    </div>
 
-                    {!editingProduct ? (
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-3 sm:grid-cols-3">
                         <div className="space-y-1">
-                          <Label>{t('products.openingStock')}</Label>
+                          <Label>{t('products.buyingPrice')}</Label>
                           <Input
                             type="number"
                             min={0}
-                            step="0.001"
-                            {...form.register(`variants.${index}.opening_stock`)}
+                            step="0.01"
+                            {...form.register(`variants.${index}.buying_price`)}
                           />
                         </div>
-                        {trackExpiry ? (
-                          <div className="space-y-1">
-                            <Label>{t('products.expiryDate')}</Label>
+                        <div className="space-y-1">
+                          <Label>{t('products.retailPrice')} *</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            {...form.register(`variants.${index}.retail_price`)}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>{t('products.wholesalePrice')}</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            {...form.register(`variants.${index}.wholesale_price`)}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-1">
+                          <Label>{t('products.barcodeOptional')}</Label>
+                          <div className="flex gap-1.5">
                             <Input
-                              type="date"
-                              {...form.register(`variants.${index}.expiry_date`)}
+                              placeholder="Optional"
+                              className="font-mono text-sm"
+                              {...form.register(`variants.${index}.barcode`)}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              onClick={() =>
+                                form.setValue(
+                                  `variants.${index}.barcode`,
+                                  generateCode128Value(shop.invoice_prefix),
+                                  { shouldDirty: true },
+                                )
+                              }
+                              aria-label={t('products.generateBarcode')}
+                            >
+                              <Sparkles className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              onClick={() => setScanVariantIndex(index)}
+                              aria-label={t('products.scanBarcode')}
+                            >
+                              <Camera className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <Label>{t('products.skuOptional')}</Label>
+                          <Input
+                            placeholder="SKU-001"
+                            className="font-mono text-sm"
+                            {...form.register(`variants.${index}.sku`)}
+                          />
+                        </div>
+                      </div>
+
+                      {!isExistingSavedVariant ? (
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <Label>{t('products.openingStock')}</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.001"
+                              {...form.register(`variants.${index}.opening_stock`)}
                             />
                           </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
+                          {trackExpiry ? (
+                            <div className="space-y-1">
+                              <Label>{t('products.expiryDate')}</Label>
+                              <Input
+                                type="date"
+                                {...form.register(`variants.${index}.expiry_date`)}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Collapsible Advanced Options (Section 4: keep screen uncluttered) */}
+            {/* Collapsible Advanced Options */}
             <div className="border-border rounded-xl border">
               <button
                 type="button"
@@ -876,7 +1014,7 @@ export function ProductFormDialog({
         onOpenChange={(next) => !next && setScanVariantIndex(null)}
         onDetected={(code) => {
           if (scanVariantIndex !== null) {
-            form.setValue(`variants.${scanVariantIndex}.barcode`, code);
+            form.setValue(`variants.${scanVariantIndex}.barcode`, code, { shouldDirty: true });
           }
         }}
       />

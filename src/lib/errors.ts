@@ -1,0 +1,98 @@
+import type { TFunction } from 'i18next';
+import { formatQty } from '@/lib/format';
+
+/**
+ * Maps PostgreSQL / Supabase / Edge Function errors into clear, specific,
+ * plain-language English or Bangla messages (never exposing raw technical details).
+ */
+export function mapDatabaseError(
+  error: unknown,
+  t: TFunction,
+  options?: { unitShort?: string },
+): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message: unknown }).message)
+        : '';
+
+  if (!raw) {
+    return t('errors.unexpectedActionFailed');
+  }
+
+  // Stock cannot go below zero (current: 17.000, requested change: -20.000)
+  const belowZeroMatch = raw.match(/Stock cannot go below zero \(current:\s*([0-9.-]+)/i);
+  if (belowZeroMatch) {
+    const available = formatQty(belowZeroMatch[1] ?? '0');
+    const unit = options?.unitShort ? ` ${options.unitShort}` : '';
+    return t('errors.notEnoughStock', { available: `${available}${unit}` });
+  }
+
+  // Serial-tracked product requires exactly X serial number(s), got Y
+  const serialMatch = raw.match(/requires exactly\s+(\d+)\s+serial number\(s\),\s+got\s+(\d+)/i);
+  if (serialMatch) {
+    return t('errors.serialCountMismatch', {
+      expected: serialMatch[1] ?? '0',
+      got: serialMatch[2] ?? '0',
+    });
+  }
+
+  if (/whole-number/i.test(raw) && /serial/i.test(raw)) {
+    return t('errors.serialWholeNumber');
+  }
+
+  if (/product_variants_unique_barcode_idx/i.test(raw) || /duplicate.*barcode/i.test(raw)) {
+    return t('errors.duplicateBarcode');
+  }
+
+  if (/product_variants_unique_sku_idx/i.test(raw) || /duplicate.*sku/i.test(raw)) {
+    return t('errors.duplicateSku');
+  }
+
+  if (/serial_numbers_unique_idx/i.test(raw)) {
+    return t('errors.duplicateSerial');
+  }
+
+  if (/categories_unique_name_idx/i.test(raw)) {
+    return t('errors.duplicateCategory');
+  }
+
+  if (/brands_unique_name_idx/i.test(raw)) {
+    return t('errors.duplicateBrand');
+  }
+
+  if (/units_unique_name_idx/i.test(raw)) {
+    return t('errors.duplicateUnit');
+  }
+
+  if (/custom_field_defs_unique_key_idx/i.test(raw)) {
+    return t('errors.duplicateCustomField');
+  }
+
+  if (/Prices cannot be negative/i.test(raw) || /non_negative/i.test(raw)) {
+    return t('errors.negativeValueNotAllowed');
+  }
+
+  if (/Quantity change must be non-zero/i.test(raw)) {
+    return t('errors.quantityMustBePositive');
+  }
+
+  if (/Owner with 2FA|shop manager|permission denied|row-level security/i.test(raw)) {
+    return t('errors.permissionDenied');
+  }
+
+  if (/Username confirmation does not match/i.test(raw)) {
+    return t('staff.deleteUsernameMismatch');
+  }
+
+  if (/username is already in use/i.test(raw)) {
+    return t('staff.usernameTaken');
+  }
+
+  if (/Failed to fetch|NetworkError/i.test(raw)) {
+    return t('errors.networkError');
+  }
+
+  return t('errors.unexpectedActionFailed');
+}

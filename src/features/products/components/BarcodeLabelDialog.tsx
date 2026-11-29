@@ -18,7 +18,7 @@ import {
   type PrintableBarcodeItem,
 } from '@/features/products/barcode';
 import type { ProductWithDetails } from '@/features/products/types';
-import { formatBDT } from '@/lib/format';
+import { formatBDT, formatQty } from '@/lib/format';
 
 interface BarcodeLabelDialogProps {
   open: boolean;
@@ -38,6 +38,8 @@ export function BarcodeLabelDialog({ open, onOpenChange, products }: BarcodeLabe
       variantName: string;
       barcode: string;
       retailPrice: number;
+      stockQty: number;
+      unitShort: string;
     }[] = [];
     for (const p of products) {
       for (const v of p.variants) {
@@ -48,6 +50,8 @@ export function BarcodeLabelDialog({ open, onOpenChange, products }: BarcodeLabe
             variantName: v.variant_name,
             barcode: v.barcode,
             retailPrice: v.retail_price,
+            stockQty: v.stock_qty,
+            unitShort: p.unit?.short_name ?? '',
           });
         }
       }
@@ -107,37 +111,68 @@ export function BarcodeLabelDialog({ open, onOpenChange, products }: BarcodeLabe
               {t('products.noBarcodesToPrint')}
             </p>
           ) : (
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-              {barcodeVariants.map((item) => (
-                <div
-                  key={item.variantId}
-                  className="border-border flex items-center justify-between gap-3 rounded-lg border p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">
-                      {item.productName}
-                      {item.variantName !== 'Default' ? ` · ${item.variantName}` : ''}
-                    </p>
-                    <p className="text-muted-foreground font-mono text-xs">
-                      {item.barcode} · {formatBDT(item.retailPrice)}
-                    </p>
+            <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+              {barcodeVariants.map((item) => {
+                const stockCopies = Math.min(200, Math.max(0, Math.floor(item.stockQty)));
+                return (
+                  <div
+                    key={item.variantId}
+                    className="border-border flex flex-col gap-3 rounded-xl border p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {item.productName}
+                        {item.variantName !== 'Default' ? ` · ${item.variantName}` : ''}
+                      </p>
+                      <p className="text-muted-foreground font-mono text-xs">
+                        {item.barcode} · {formatBDT(item.retailPrice)} · {t('products.stock')}:{' '}
+                        {formatQty(item.stockQty)} {item.unitShort}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={stockCopies <= 0}
+                        onClick={() =>
+                          setCopiesByVariant((prev) => ({
+                            ...prev,
+                            [item.variantId]: stockCopies,
+                          }))
+                        }
+                      >
+                        {t('products.useStockQty')}
+                      </Button>
+                      <div className="w-24 space-y-1">
+                        <Label
+                          htmlFor={`copies-${item.variantId}`}
+                          className="text-muted-foreground block text-[11px]"
+                        >
+                          {t('products.copiesToPrint')}
+                        </Label>
+                        <Input
+                          id={`copies-${item.variantId}`}
+                          type="number"
+                          min={0}
+                          max={200}
+                          value={copiesByVariant[item.variantId] ?? 0}
+                          onChange={(e) =>
+                            setCopiesByVariant((prev) => ({
+                              ...prev,
+                              [item.variantId]: Math.max(
+                                0,
+                                Math.min(200, Math.floor(Number(e.target.value) || 0)),
+                              ),
+                            }))
+                          }
+                          className="text-center"
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={200}
-                    value={copiesByVariant[item.variantId] ?? 0}
-                    onChange={(e) =>
-                      setCopiesByVariant((prev) => ({
-                        ...prev,
-                        [item.variantId]: Math.max(0, Number(e.target.value) || 0),
-                      }))
-                    }
-                    className="w-20 text-center"
-                    aria-label={`${item.productName} ${t('products.labelCopies')}`}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

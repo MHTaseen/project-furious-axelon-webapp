@@ -35,6 +35,47 @@ function groupSouthAsian(digits: string): string {
 }
 
 /**
+ * Returns YYYY-MM-DD strictly in Asia/Dhaka timezone (never UTC!).
+ * Example: 2026-11-29T22:00:00Z (4:00 AM Dhaka on Nov 30) -> "2026-11-30".
+ */
+export function getDhakaISODate(dateInput: Date | string | number = new Date()): string {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: APP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === 'year')?.value ?? '';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '';
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Returns YYMMDD strictly in Asia/Dhaka timezone (for barcode generation, etc.).
+ */
+export function getDhakaCompactDate(dateInput: Date | string | number = new Date()): string {
+  const iso = getDhakaISODate(dateInput);
+  if (!iso) return '';
+  return iso.replace(/-/g, '').slice(2);
+}
+
+/**
+ * Formats a quantity cleanly without unnecessary trailing decimals (e.g. 17.000 -> "17", 1.500 -> "1.5").
+ */
+export function formatQty(value: number | string): string {
+  const num = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(num)) return '0';
+  return Number(num.toFixed(3)).toString();
+}
+
+/**
  * Formats a Date or ISO timestamp in Asia/Dhaka timezone.
  */
 export function formatDhakaDate(

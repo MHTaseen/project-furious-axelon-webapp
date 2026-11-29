@@ -5,6 +5,9 @@ import {
   formatBDT,
   formatDhakaDate,
   formatDhakaDateTime,
+  formatQty,
+  getDhakaCompactDate,
+  getDhakaISODate,
   normalizeBDPhone,
 } from '@/lib/format';
 
@@ -70,5 +73,18 @@ describe('Asia/Dhaka date formatting', () => {
 
   it('returns empty string for invalid date input', () => {
     expect(formatDhakaDate('not-a-date')).toBe('');
+  });
+
+  it('uses Asia/Dhaka date (not UTC) at 4:00 AM Dhaka time', () => {
+    // 2026-11-29T22:00:00Z is 2026-11-30 04:00 AM in Asia/Dhaka (UTC+6)
+    expect(getDhakaISODate('2026-11-29T22:00:00Z')).toBe('2026-11-30');
+    expect(getDhakaCompactDate('2026-11-29T22:00:00Z')).toBe('261130');
+  });
+
+  it('formats quantities without unnecessary trailing zeros', () => {
+    expect(formatQty(17)).toBe('17');
+    expect(formatQty('17.000')).toBe('17');
+    expect(formatQty('1.500')).toBe('1.5');
+    expect(formatQty('0.125')).toBe('0.125');
   });
 });

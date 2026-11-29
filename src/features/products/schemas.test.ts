@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { generateCode128Value, sanitizePdfText } from '@/features/products/barcode';
 import {
+  findDefaultUnitId,
   generateSizeColorVariants,
   parseCommaList,
+  parseDropdownOptions,
   productFormSchema,
   stockAdjustmentSchema,
 } from '@/features/products/schemas';
+import type { UnitRow } from '@/lib/database.types';
 
 describe('Stage 2 Product Schemas & Variant Grid', () => {
   it('generates all Size × Color combinations with fabric attribute', () => {
@@ -89,5 +92,42 @@ describe('Stage 2 Product Schemas & Variant Grid', () => {
     const code = generateCode128Value('BK-');
     expect(code).toMatch(/^BK\d{11}$/);
     expect(sanitizePdfText('Brake\nPad\t#1')).toBe('Brake Pad #1');
+  });
+
+  it('picks Pieces as the default unit even when Dozens appears first alphabetically', () => {
+    const units: UnitRow[] = [
+      {
+        id: 'u-dozens',
+        shop_id: 's1',
+        name: 'Dozens',
+        short_name: 'dz',
+        allow_decimal: false,
+        is_active: true,
+        deleted_at: null,
+        deleted_by: null,
+        created_at: '',
+        updated_at: '',
+        created_by: null,
+      },
+      {
+        id: 'u-pieces',
+        shop_id: 's1',
+        name: 'Pieces',
+        short_name: 'pcs',
+        allow_decimal: false,
+        is_active: true,
+        deleted_at: null,
+        deleted_by: null,
+        created_at: '',
+        updated_at: '',
+        created_by: null,
+      },
+    ];
+    expect(findDefaultUnitId(units)).toBe('u-pieces');
+  });
+
+  it('parses dropdown custom field options from both JSON arrays and JSON strings', () => {
+    expect(parseDropdownOptions(['Cotton', 'Denim'])).toEqual(['Cotton', 'Denim']);
+    expect(parseDropdownOptions('["OEM","Aftermarket"]')).toEqual(['OEM', 'Aftermarket']);
   });
 });

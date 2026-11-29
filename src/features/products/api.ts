@@ -165,8 +165,10 @@ export async function fetchProductsForShop(
 
   return (productsRes.data ?? []).map((p) => {
     const variants = variantsByProduct.get(p.id) ?? [];
+    const activeVariants = variants.filter((v) => v.is_active);
+    const priceSource = activeVariants.length > 0 ? activeVariants : variants;
     const totalStock = variants.reduce((sum, v) => sum + v.stock_qty, 0);
-    const prices = variants.map((v) => v.retail_price);
+    const prices = priceSource.map((v) => v.retail_price);
     const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
     const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
     const alertLevel = Number(p.low_stock_alert);
@@ -284,13 +286,7 @@ export async function saveProductWithVariants(
   });
 
   if (error) {
-    if (error.message.includes('product_variants_unique_barcode_idx')) {
-      throw new Error('That barcode is already used by another item in this shop.');
-    }
-    if (error.message.includes('product_variants_unique_sku_idx')) {
-      throw new Error('That SKU is already used by another item in this shop.');
-    }
-    throw new Error('Could not save product. Please check all fields and try again.');
+    throw new Error(error.message);
   }
   return data;
 }
@@ -321,7 +317,7 @@ export async function adjustVariantStock(
   });
 
   if (error) {
-    throw new Error('Could not update stock. Please verify permissions and inputs.');
+    throw new Error(error.message);
   }
   return Number(data);
 }
@@ -337,13 +333,7 @@ export async function bulkImportProductsRpc(
     p_items: payload as unknown as Json,
   });
   if (error) {
-    if (error.message.includes('product_variants_unique_barcode_idx')) {
-      throw new Error('Import cancelled: one or more barcodes already exist in this shop.');
-    }
-    if (error.message.includes('product_variants_unique_sku_idx')) {
-      throw new Error('Import cancelled: one or more SKUs already exist in this shop.');
-    }
-    throw new Error('Import cancelled: please verify all rows and try again.');
+    throw new Error(error.message);
   }
   return Number(data);
 }
@@ -352,7 +342,7 @@ export async function softDeleteProductRpc(productId: string): Promise<void> {
   const supabase = requireClient();
   const { error } = await supabase.rpc('soft_delete_product', { p_product_id: productId });
   if (error) {
-    throw new Error('Only the owner can delete products.');
+    throw new Error(error.message);
   }
 }
 

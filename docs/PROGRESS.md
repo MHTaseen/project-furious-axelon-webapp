@@ -69,7 +69,8 @@
 - [x] Barcode support: optional field, fast manual search, camera scan (`@zxing/browser`), USB/Bluetooth keyboard scanner detection, Code128 generation (`JsBarcode`), printable barcode labels (`jsPDF`)
 - [x] Bulk Excel import (`ExcelJS`, downloadable template, preview, row-by-row validation, atomic RPC import) & Excel export (buying price hidden from cashiers)
 - [x] Stock totals, stock valuation (`get_shop_stock_summary`, cost hidden from cashiers), low-stock / dead-stock / reorder views
-- [ ] Stage 2 live DB verification after owner runs `0003_stage2_products.sql`, `01_verify_rls.sql`, `04_test_stage2_products_security.sql`, and Security Advisor
+- [x] Stage 2 live DB verification (`0003_stage2_products.sql`, `01_verify_rls.sql`, `04_test_stage2_products_security.sql` passed; Security Advisor: 0 errors / 13 expected warnings; browser cashier isolation & Excel export verified)
+- [ ] Stage 2 QA polish & permanent staff delete (`0004_staff_delete_and_fixes.sql`, `05_test_staff_delete_security.sql`, `delete-staff` Edge Function, 12 UX/bug fixes — ready for owner retest)
 
 ### Stage 2 Security Check Log (2026-11-29)
 
