@@ -1,15 +1,89 @@
-import { Route, Routes } from 'react-router-dom';
-import { StageZeroLayout } from '@/app/layout/StageZeroLayout';
+import * as React from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { AppShell } from '@/app/layout/AppShell';
+import { HomePage } from '@/app/routes/HomePage';
+import { MorePage } from '@/app/routes/MorePage';
 import { NotFoundPage } from '@/app/routes/NotFoundPage';
-import { StageZeroPage } from '@/app/routes/StageZeroPage';
+import { UpcomingStagePage } from '@/app/routes/UpcomingStagePage';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { LoginPage } from '@/features/auth/components/LoginPage';
+import { MfaGatePage } from '@/features/auth/components/MfaGatePage';
+
+const SecuritySettingsPage = React.lazy(() =>
+  import('@/features/settings/SecuritySettingsPage').then((m) => ({
+    default: m.SecuritySettingsPage,
+  })),
+);
+
+const StaffManagementPage = React.lazy(() =>
+  import('@/features/settings/StaffManagementPage').then((m) => ({
+    default: m.StaffManagementPage,
+  })),
+);
+
+function LoadingScreen() {
+  return (
+    <div className="bg-background flex min-h-dvh items-center justify-center p-6">
+      <div className="w-full max-w-md space-y-4">
+        <Skeleton className="mx-auto size-14 rounded-2xl" />
+        <Skeleton className="mx-auto h-7 w-48" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    </div>
+  );
+}
 
 export function AppRoutes() {
+  const { loading, session, profile, needsMfaSetup, needsMfaVerify } = useAuth();
+
+  if (loading) {
+    return <LoadingScreen />;
+  }
+
+  if (!session || !profile) {
+    return <LoginPage />;
+  }
+
+  if (needsMfaSetup || needsMfaVerify) {
+    return <MfaGatePage />;
+  }
+
+  const isOwner = profile.role === 'owner';
+
   return (
-    <StageZeroLayout>
-      <Routes>
-        <Route path="/" element={<StageZeroPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
-    </StageZeroLayout>
+    <AppShell>
+      <React.Suspense
+        fallback={
+          <div className="space-y-4">
+            <Skeleton className="h-8 w-48" />
+            <Skeleton className="h-48 w-full rounded-xl" />
+          </div>
+        }
+      >
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route
+            path="/sell"
+            element={<UpcomingStagePage titleKey="nav.sell" stageLabel="Stage 4" />}
+          />
+          <Route
+            path="/products"
+            element={<UpcomingStagePage titleKey="nav.products" stageLabel="Stage 2" />}
+          />
+          <Route
+            path="/reports"
+            element={<UpcomingStagePage titleKey="nav.reports" stageLabel="Stage 7" />}
+          />
+          <Route path="/more" element={<MorePage />} />
+          <Route
+            path="/settings/staff"
+            element={isOwner ? <StaffManagementPage /> : <Navigate to="/" replace />}
+          />
+          <Route path="/settings/security" element={<SecuritySettingsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </React.Suspense>
+    </AppShell>
   );
 }

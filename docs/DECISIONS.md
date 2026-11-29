@@ -44,3 +44,39 @@ This document records architectural, tooling, security, and implementation decis
   - `Permissions-Policy`: `camera=(self), microphone=(), geolocation=(), payment=(), usb=()`
   - SPA fallback rewrite to `/index.html` for React Router routes.
 - **Note:** `style-src 'self' 'unsafe-inline'` is required by Radix UI / shadcn positioning styles and Tailwind CSS dynamic accent color CSS variables; no inline scripts are permitted.
+
+---
+
+## Stage 1 — Foundation & Security Core
+
+### D-006: Leaked-Password Protection Unavailable on Supabase Free Plan
+
+- **Context:** Section 5.1 rule 6 asks to enable Supabase leaked-password protection if available on the plan.
+- **Decision:** Confirmed that HaveIBeenPwned leaked-password protection requires the Supabase Pro plan. Keep on the Free plan as required, and enforce strong password complexity in both Supabase Auth and Zod/Edge Function validation: minimum **10 characters** requiring **lowercase, uppercase, digits, and symbols**, plus Turnstile CAPTCHA and owner TOTP 2FA.
+- **Reason:** Stays 100% free while maintaining strong credential hygiene.
+
+### D-007: Explicit Least-Privilege `GRANT`s on Every Migration (Auto-Grant OFF)
+
+- **Context:** The owner created the Supabase project (`raicqdxgmnylwvqnjrdl`) with **"Grant API access to new tables automatically" UNTICKED** and **"Enable RLS on new tables automatically" TICKED**.
+- **Decision:** Every SQL migration explicitly revokes default `PUBLIC`/`anon`/`authenticated` privileges and grants only the exact minimum table, column, and function privileges needed by `authenticated`. Zero privileges are granted to `anon` in Stage 1 (only the dedicated public catalog view/function will be exposed in Stage 9). On `public.profiles`, `app_pin_hash` is excluded from `GRANT SELECT (...)` so no client can ever query the hash.
+- **Reason:** Provides defense-in-depth alongside Row Level Security.
+
+### D-008: Single-Owner Enforcement & `aal2` MFA Policy Split
+
+- **Context:** Section 5.1 requires exactly ONE owner account ever, forced TOTP MFA on first owner login, and `aal2` verification for owner-only actions.
+- **Decision:**
+  - Enforced in PostgreSQL with both `profiles_single_owner_idx` (unique partial index `WHERE role = 'owner'`) and `enforce_single_owner_rules()` trigger blocking client-API owner creation, promotion to owner, changing owner role, deactivating/soft-deleting, or deleting the owner.
+  - `profiles` SELECT allows an active user to read their own row at `aal1` so the app can identify `role = 'owner'` immediately after password login and redirect them into forced TOTP setup/verification (`MfaGatePage`). All owner-only management tables (`app_settings`, `audit_log`, all staff `profiles`, `shops` writes, `shop_members` writes, and all 4 staff Edge Functions) require `public.is_owner_aal2()`.
+- **Reason:** Prevents lockouts during initial owner login while ensuring zero privileged owner reads or writes can occur without verified TOTP `aal2`.
+
+### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
+
+- **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.
+- **Decision:** `deactivate-staff` sets `profiles.is_active = false` (enforced by RLS on every query and checked on app load), bans the user in Supabase Auth (`ban_duration: '876000h'`), and calls a `service_role`-only SQL helper `public.revoke_user_sessions(uuid)` to remove active rows from `auth.sessions`. `reset-staff-password` also revokes existing sessions.
+- **Reason:** Guarantees immediate lockout across all devices without needing the staff member's JWT.
+
+### D-010: App Auto-Lock PIN Storage & Verification
+
+- **Context:** Section 5.1 rule 8 requires 10-minute inactivity auto-lock unlockable with a 4–6 digit PIN or password, and full sign-out after 12 hours.
+- **Decision:** Store the PIN hashed with bcrypt (`extensions.crypt` + `extensions.gen_salt('bf', 10)`) in `profiles.app_pin_hash` (excluded from `audit_log` and excluded from `SELECT` grants). Users set and verify their PIN exclusively through `set_app_pin` and `verify_app_pin` RPCs.
+- **Reason:** PINs never travel back to the browser and cannot be read from logs or API responses.

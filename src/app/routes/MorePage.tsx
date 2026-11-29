@@ -1,0 +1,82 @@
+import { ChevronRight, Lock, LogOut, Shield, Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { useAuth } from '@/features/auth/AuthProvider';
+
+export function MorePage() {
+  const { t } = useTranslation();
+  const { profile, lockNow, signOut } = useAuth();
+  const isOwner = profile?.role === 'owner';
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">{t('nav.more')}</h1>
+        <p className="text-muted-foreground mt-1 text-sm">
+          {profile?.full_name} (@{profile?.username})
+        </p>
+      </div>
+
+      <Card>
+        <CardContent className="divide-border divide-y p-2">
+          {isOwner ? (
+            <Link
+              to="/settings/staff"
+              className="hover:bg-accent flex min-h-14 items-center justify-between gap-3 rounded-lg px-4 py-3 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                <Users className="text-primary size-5" aria-hidden="true" />
+                <div>
+                  <p className="font-medium">{t('staff.title')}</p>
+                  <p className="text-muted-foreground text-xs">{t('staff.subtitle')}</p>
+                </div>
+              </div>
+              <ChevronRight className="text-muted-foreground size-5" aria-hidden="true" />
+            </Link>
+          ) : null}
+
+          <Link
+            to="/settings/security"
+            className="hover:bg-accent flex min-h-14 items-center justify-between gap-3 rounded-lg px-4 py-3 transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <Shield className="text-primary size-5" aria-hidden="true" />
+              <div>
+                <p className="font-medium">{t('security.title')}</p>
+                <p className="text-muted-foreground text-xs">{t('security.subtitle')}</p>
+              </div>
+            </div>
+            <ChevronRight className="text-muted-foreground size-5" aria-hidden="true" />
+          </Link>
+        </CardContent>
+      </Card>
+
+      <div className="flex items-center justify-between rounded-xl border p-4">
+        <div>
+          <p className="text-sm font-medium">{t('more.roleLabel')}</p>
+          <p className="text-muted-foreground text-xs">@{profile?.username}</p>
+        </div>
+        {profile ? <Badge variant="secondary">{t(`roles.${profile.role}`)}</Badge> : null}
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <Button type="button" variant="outline" className="flex-1" onClick={lockNow}>
+          <Lock className="size-4" aria-hidden="true" />
+          <span>{t('lock.lockNow')}</span>
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          className="flex-1"
+          onClick={() => void signOut()}
+        >
+          <LogOut className="size-4" aria-hidden="true" />
+          <span>{t('auth.signOut')}</span>
+        </Button>
+      </div>
+    </div>
+  );
+}

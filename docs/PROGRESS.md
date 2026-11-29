@@ -38,16 +38,24 @@
 
 ## Stage 1 — Foundation & Security Core
 
-- [ ] Database migrations: `profiles`, `roles` enum, single-owner enforcement (unique partial index + triggers), `shops`, `shop_members`, `app_settings`, `audit_log` + triggers, soft delete columns, RLS framework
-- [ ] Automated RLS verification script (`supabase/tests/`) proving every `public` table has RLS enabled and at least one policy
-- [ ] One-time owner bootstrap SQL script (`supabase/bootstrap_owner.sql`) that refuses to run twice
-- [ ] Login screen (username/password mapped to internal email + Cloudflare Turnstile CAPTCHA, no public sign-up)
-- [ ] Owner MFA (TOTP) forced enrollment and `aal2` verification
-- [ ] Auto-lock after 10 min inactivity (PIN/password unlock) + 12-hour sign-out + "Sign out of all devices"
-- [ ] Staff management Edge Functions (`create-staff`, `update-staff`, `deactivate-staff`, `reset-staff-password`) with `aal2` owner verification
-- [ ] Staff management UI screen (owner only)
-- [ ] App layout shell (mobile 5-item bottom nav: Home, Sell, Products, Reports, More; desktop left sidebar; shop switcher; per-shop accent color)
-- [ ] Stage 1 verification & Section 11 security tests against Supabase
+- [x] Database migrations: `profiles`, `roles` enum, single-owner enforcement (unique partial index + triggers), `shops`, `shop_members`, `app_settings`, `audit_log` + triggers, soft delete columns, RLS framework, explicit least-privilege `GRANT`s (`supabase/migrations/0001_stage1_foundation.sql`)
+- [x] Automated RLS verification script (`supabase/tests/01_verify_rls.sql`) proving every `public` table has RLS enabled, at least one policy, zero `anon` grants, and explicit `search_path`
+- [x] One-time owner bootstrap SQL script (`supabase/bootstrap_owner.sql`) that refuses to run twice
+- [x] Login screen (username/password mapped to `@staff.internal` + Cloudflare Turnstile CAPTCHA, no public sign-up)
+- [x] Owner MFA (TOTP) forced enrollment and `aal2` verification (`MfaGatePage`)
+- [x] Auto-lock after 10 min inactivity (PIN/password unlock via `LockScreen`) + 12-hour sign-out + "Sign out of all devices"
+- [x] Staff management Edge Functions (`create-staff`, `update-staff`, `deactivate-staff`, `reset-staff-password`) with `aal2` owner verification
+- [x] Staff management UI screen (owner only) + Security & Shops accent color screen
+- [x] App layout shell (mobile 5-item bottom nav: Home, Sell, Products, Reports, More; desktop left sidebar; shop switcher; per-shop accent color)
+- [ ] Stage 1 live DB verification after owner applies migration, bootstraps owner, deploys Edge Functions, and checks Security Advisor (`01_verify_rls.sql`, authenticated manager/cashier test, Supabase Security Advisor)
+
+### Stage 1 Security Check Log (2026-11-29)
+
+- **Quality gates:** `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm run test` (21/21 passed), `npm run build` (clean code-split build, 0 warnings).
+- **Secret scan (Section 11.3):** Passed — 0 secret matches in `src/`, `index.html`, `vercel.json`, and app bundles.
+- **Dependency audit (Section 11.4):** Passed — `npm audit --audit-level=high` reported `0 vulnerabilities`.
+- **Live anonymous security test (Section 11.2):** Passed (6/6) against `https://raicqdxgmnylwvqnjrdl.supabase.co` — public sign-up blocked, `anon` blocked from all Stage 1 tables.
+- **Pending owner DB apply:** Owner to run `0001_stage1_foundation.sql`, `01_verify_rls.sql`, `bootstrap_owner.sql`, deploy the 4 Edge Functions, and paste Supabase Security Advisor results (steps in `docs/HUMAN_TASKS.md`).
 
 ---
 

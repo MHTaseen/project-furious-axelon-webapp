@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Stage 0 smoke tests', () => {
-  test('renders home, toggles language EN/BN and light/dark mode with zero console errors', async ({
+test.describe('Stage 1 smoke tests', () => {
+  test('renders private login screen, toggles EN/BN and dark mode with zero console errors', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -13,22 +13,27 @@ test.describe('Stage 0 smoke tests', () => {
 
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { name: 'Welcome to Furious Axelon' })).toBeVisible();
-    await expect(page.getByText('৳1,25,000.00')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Furious Axelon' })).toBeVisible();
+    await expect(page.getByLabel('Username or Email')).toBeVisible();
+    await expect(page.getByLabel('Password')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+
+    // No public sign-up option anywhere
+    await expect(page.getByText(/sign up|register/i)).toHaveCount(0);
 
     // Switch to Bangla
     await page.getByRole('button', { name: 'Switch language' }).click();
-    await expect(page.getByRole('heading', { name: 'ফিউরিয়াস অ্যাক্সেলনে স্বাগতম' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'ফিউরিয়াস অ্যাক্সেলন' })).toBeVisible();
 
     // Switch back to English
     await page.getByRole('button', { name: 'ভাষা পরিবর্তন করুন' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to Furious Axelon' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Furious Axelon' })).toBeVisible();
 
     // Toggle Dark mode
     await page.getByRole('button', { name: 'Switch to dark mode' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
 
-    // Verify no horizontal overflow (especially on 360px mobile)
+    // Verify no horizontal overflow (360px mobile & desktop)
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
