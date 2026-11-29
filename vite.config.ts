@@ -33,6 +33,10 @@ export default defineConfig({
             { name: 'vendor-exceljs', test: /[\\/]node_modules[\\/]exceljs[\\/]/ },
             { name: 'vendor-pdf', test: /[\\/]node_modules[\\/](jspdf|jspdf-autotable)[\\/]/ },
             { name: 'vendor-barcode', test: /[\\/]node_modules[\\/](jsbarcode|@zxing)[\\/]/ },
+            {
+              name: 'vendor-charts',
+              test: /[\\/]node_modules[\\/](recharts|d3-|victory-vendor)[\\/]/,
+            },
           ],
         },
       },

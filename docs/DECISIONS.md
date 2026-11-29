@@ -234,6 +234,15 @@ This document records architectural, tooling, security, and implementation decis
   - Added 6 intentional `public` `SECURITY DEFINER` RPCs (`record_expense`, `record_owner_withdrawal`, `transfer_cash_between_accounts`, `close_daily_cash`, `reopen_daily_closing`, `get_profit_summary`).
   - Expected Supabase Security Advisor warnings after `0008`: **0 errors, 36 expected warnings** (1 Pro-only leaked password + 35 intentional `public` RPCs across Stages 1–6).
 
+---
+
+## Stage 7 — Reports & Dashboard
+
+### D-027: In-App Owner Daily Summary Banner (No Paid Push Notification Service)
+
+- **Context:** Section 7.8 asks for an in-app "Daily summary" banner at the top of the owner's dashboard and marks web push notifications optional only if 100% free and reliable.
+- **Decision:** Implemented the live **Owner Daily Summary** card at the top of `HomePage` (showing today's net sales, net profit, expenses, and low-stock count in `Asia/Dhaka` time) and skipped web push notifications to avoid unreliable iOS Safari push requirements and third-party notification services. All reports in `ReportsPage` use Recharts and export to both Excel (`ExcelJS`) and PDF (`jsPDF`). No new database migration was needed for Stage 7.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

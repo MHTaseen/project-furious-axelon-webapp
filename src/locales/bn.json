@@ -118,7 +118,17 @@
     "mfaVerified": "যাচাইকৃত (AAL2)",
     "standardSession": "সক্রিয়",
     "pinStatus": "কুইক-আনলক পিন",
-    "quickActions": "দ্রুত কাজ"
+    "quickActions": "দ্রুত কাজ",
+    "ownerDailySummary": "মালিকের দৈনিক সারাংশ",
+    "todaySales": "আজকের বিক্রয়",
+    "billsToday": "আজ {{count}}টি বিল",
+    "todayProfit": "আজকের মোট লাভ",
+    "duesOutstanding": "মোট বকেয়া পাওনা",
+    "stockAlerts": "কম স্টক / মেয়াদোত্তীর্ণ",
+    "lowStockCount": "কম / স্টক শেষ",
+    "recentSales": "সাম্প্রতিক বিক্রয়",
+    "todaysBirthdays": "আজকের জন্মদিন",
+    "noBirthdaysToday": "আজ কোনো ক্রেতার জন্মদিন নেই।"
   },
   "more": {
     "roleLabel": "আপনার ভূমিকা"
@@ -815,5 +825,31 @@
     "withdrawBtn": "উত্তোলন রেকর্ড",
     "withdrawalSaved": "মালিকের উত্তোলন সংরক্ষিত হয়েছে",
     "ownerWithdrawalLabel": "মালিকের উত্তোলন"
+  },
+  "reports": {
+    "allShopsCombined": "সব দোকান মিলিয়ে",
+    "thisShopOnly": "শুধু এই দোকান",
+    "preset_today": "আজ",
+    "preset_week": "গত ৭ দিন",
+    "preset_month": "এই মাস",
+    "preset_year": "এই বছর",
+    "tab_sales": "বিক্রয়",
+    "tab_products": "সেরা পণ্য ও ইতিহাস",
+    "tab_patterns": "ব্যস্ত সময় ও দিন",
+    "tab_profit": "লাভ-ক্ষতি",
+    "tab_dues": "বকেয়া ও মেয়াদ",
+    "dailySalesTrend": "দৈনিক বিক্রয়ের ধারা (টাকা)",
+    "byPaymentMethod": "পেমেন্ট মাধ্যম অনুযায়ী বিক্রয়",
+    "staffSalesAndDiscounts": "কর্মচারী অনুযায়ী বিক্রয় ও ছাড়",
+    "bestSellers": "সর্বাধিক বিক্রিত পণ্য",
+    "productSalesHistory": "পণ্যের বিক্রয় ইতিহাস (কখন, কাকে ও কত)",
+    "filterByProduct": "পণ্যের নাম দিয়ে খুঁজুন...",
+    "hourlyPattern": "ব্যস্ততম ঘণ্টা (বাংলাদেশ সময়)",
+    "weekdayPattern": "সপ্তাহের দিন অনুযায়ী বিক্রয়",
+    "returnsTotal": "ফেরত",
+    "cogs": "বিক্রিত পণ্যের ক্রয়মূল্য",
+    "damagesLoss": "ক্ষতিগ্রস্ত পণ্যের ক্ষতি",
+    "customerDuesAging": "ক্রেতার বকেয়ার বয়স",
+    "supplierBalances": "সরবরাহকারীর বকেয়া ও পাওনা"
   }
 }

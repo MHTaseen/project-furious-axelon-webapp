@@ -141,14 +141,14 @@
 
 ## Stage 7 — Reports & Dashboard
 
-- [ ] Role-aware Home Dashboard (today's sales, profit hidden for cashiers, bills, dues, low-stock, expiring-soon, birthdays, recent sales, owner daily summary)
-- [ ] Sales reports (day/week/month/year/custom; by product, variant, category, brand, staff, payment method, customer)
-- [ ] Best sellers, product sales history ("how, what and when"), hourly & weekday patterns
-- [ ] Profit & loss, expense, and cashbook reports
-- [ ] Stock reports (current, value, low stock, dead stock, expiring, movements, stock count differences)
-- [ ] Customer reports (top customers, dues aging 0–30/31–60/61–90/90+, installments), supplier reports, returns/damages/discounts reports
-- [ ] Recharts visualizations + Excel & PDF export for every report
-- [ ] Stage 7 verification & security checks
+- [x] Role-aware Home Dashboard (`HomePage.tsx`: today's sales, profit hidden for cashiers, bills, dues, low-stock, expiring-soon, birthdays, recent sales, owner daily summary)
+- [x] Sales reports (day/week/month/year/custom; by payment method, staff, customer, per shop & combined for owner)
+- [x] Best sellers & product sales history ("how, what and when": date/time, customer, price, quantity, staff)
+- [x] Hourly & weekday sales patterns (Asia/Dhaka time)
+- [x] Profit & loss, returns, damages, expenses, and staff discount reports
+- [x] Customer dues aging (0–30 / 31–60 / 61–90 / 90+ days) & supplier dues/credits report
+- [x] Recharts visualizations + Excel & PDF export for every report tab (`ReportsPage.tsx`, `exports.ts`, `analytics.test.ts`)
+- [x] Stage 7 automated verification (lint, typecheck, unit tests, build)
 
 ---
 

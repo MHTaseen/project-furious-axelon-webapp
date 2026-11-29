@@ -118,7 +118,17 @@
     "mfaVerified": "Verified (AAL2)",
     "standardSession": "Active",
     "pinStatus": "Quick-Unlock PIN",
-    "quickActions": "Quick Actions"
+    "quickActions": "Quick Actions",
+    "ownerDailySummary": "Owner Daily Summary",
+    "todaySales": "Today's Sales",
+    "billsToday": "{{count}} bill(s) today",
+    "todayProfit": "Today's Gross Profit",
+    "duesOutstanding": "Dues Outstanding",
+    "stockAlerts": "Low Stock / Expiring",
+    "lowStockCount": "Low / Out of Stock",
+    "recentSales": "Recent Sales",
+    "todaysBirthdays": "Today's Birthdays",
+    "noBirthdaysToday": "No customer birthdays today."
   },
   "more": {
     "roleLabel": "Signed in role"
@@ -815,5 +825,31 @@
     "withdrawBtn": "Record Withdrawal",
     "withdrawalSaved": "Owner withdrawal recorded",
     "ownerWithdrawalLabel": "Owner Withdrawal"
+  },
+  "reports": {
+    "allShopsCombined": "All Shops Combined",
+    "thisShopOnly": "This Shop Only",
+    "preset_today": "Today",
+    "preset_week": "Last 7 Days",
+    "preset_month": "This Month",
+    "preset_year": "This Year",
+    "tab_sales": "Sales",
+    "tab_products": "Best Sellers & History",
+    "tab_patterns": "Peak Hours & Days",
+    "tab_profit": "Profit & Loss",
+    "tab_dues": "Dues & Aging",
+    "dailySalesTrend": "Daily Sales Trend (BDT)",
+    "byPaymentMethod": "Sales by Payment Method",
+    "staffSalesAndDiscounts": "Sales & Discounts by Staff",
+    "bestSellers": "Best Selling Products",
+    "productSalesHistory": "Product Sales History (How, What & When)",
+    "filterByProduct": "Filter by product name...",
+    "hourlyPattern": "Busiest Hours (Asia/Dhaka)",
+    "weekdayPattern": "Sales by Day of Week",
+    "returnsTotal": "Returns",
+    "cogs": "Cost of Goods Sold",
+    "damagesLoss": "Damages Loss",
+    "customerDuesAging": "Customer Dues Aging",
+    "supplierBalances": "Supplier Dues & Credits"
   }
 }

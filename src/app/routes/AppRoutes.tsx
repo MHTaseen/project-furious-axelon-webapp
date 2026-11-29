@@ -4,7 +4,6 @@ import { AppShell } from '@/app/layout/AppShell';
 import { HomePage } from '@/app/routes/HomePage';
 import { MorePage } from '@/app/routes/MorePage';
 import { NotFoundPage } from '@/app/routes/NotFoundPage';
-import { UpcomingStagePage } from '@/app/routes/UpcomingStagePage';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { LoginPage } from '@/features/auth/components/LoginPage';
@@ -37,6 +36,12 @@ const CustomersPage = React.lazy(() =>
 const MoneyPage = React.lazy(() =>
   import('@/features/money/MoneyPage').then((m) => ({
     default: m.MoneyPage,
+  })),
+);
+
+const ReportsPage = React.lazy(() =>
+  import('@/features/reports/ReportsPage').then((m) => ({
+    default: m.ReportsPage,
   })),
 );
 
@@ -104,7 +109,7 @@ export function AppRoutes() {
           <Route path="/money" element={canManage ? <MoneyPage /> : <Navigate to="/" replace />} />
           <Route
             path="/reports"
-            element={<UpcomingStagePage titleKey="nav.reports" stageLabel="Stage 7" />}
+            element={canManage ? <ReportsPage /> : <Navigate to="/" replace />}
           />
           <Route path="/more" element={<MorePage />} />
           <Route

@@ -114,6 +114,18 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 
 **Cashier View:** 6. Sign in as a **Cashier** → **Money & Cashbook** does NOT appear in sidebar or More screen; navigating directly to `/money` redirects to Home.
 
+### Stage 7 — Reports & Dashboard
+
+**Owner View:**
+
+1. **Home Dashboard:** Open **Home** → confirms **Owner Daily Summary** card at top (today's net sales, net profit, expenses, low-stock), KPI cards (sales, profit, dues, alerts), Recent Sales, and Today's Birthdays.
+2. **Reports & Charts:** Open **Reports** → test date presets (`Today`, `Last 7 Days`, `This Month`, `This Year`, custom dates) and toggle **This Shop Only / All Shops Combined**.
+3. **All Tabs & Exports:** Check **Sales** (daily trend chart + payment methods + staff discounts), **Best Sellers & History** (search a product to see "how, what & when" it sold), **Peak Hours & Days** (hourly & weekday bar charts), **Profit & Loss**, and **Dues & Aging** (0–30 / 31–60 / 61–90 / 90+ days + supplier dues/credits). Click **Excel** and **PDF** → downloads clean reports with `Asia/Dhaka` date filenames.
+
+**Manager View:** 4. Sign in as a **Manager** → can open **Reports** for assigned shop ONLY (no **All Shops Combined** toggle, no **Owner Withdrawals** shown).
+
+**Cashier View:** 5. Sign in as a **Cashier** → Home dashboard shows Today's Sales (own sales only), Dues, Stock Alerts, and Birthdays — **Profit** cards and **Owner Daily Summary** are completely hidden; navigating to `/reports` redirects to Home.
+
 ---
 
 ## D. Pending Verification Items from Earlier Stages
