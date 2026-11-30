@@ -295,6 +295,22 @@ This document records architectural, tooling, security, and implementation decis
 - **Status:** Migrations `0001`–`0012` are all applied in Supabase, all SQL security tests `01`–`10` pass, and Supabase Security Advisor reports **0 errors**.
 - **Rule for ALL future work:** **Every new or modified SQL function MUST be validated by actually executing it in a live/local test before it is considered done** — static SQL review alone is not sufficient.
 
+---
+
+## Round 3 Fixes & Production Polish (`0013`)
+
+### D-032: FIFO Due Allocation, One-Time Opening Balances, No-Negative Cashbook Guard & Automated Quality Gates
+
+- **Context:** Final owner testing confirmed core flows work end-to-end and surfaced 8 targeted Round 3 improvements (customer due badges + Has Due filter, FIFO due allocation + historical reconciliation, one-time opening balances, no-negative cashbook guard with logged owner override, searchable/quick-add customer picker in Repair Jobs, human-readable EN/BN Audit Log with actor names, automated i18n key coverage check, and strict responsive layout across `320px`–`1280px`), plus 3 moderate npm Dependabot advisories (`glob`, `minimatch`, `uuid`).
+- **Decision:**
+  - Created `supabase/migrations/0013_round3_fixes.sql` (without touching applied `0001`–`0012`) and `supabase/tests/11_test_round3_fixes.sql` (which executes every new and modified SQL function in an isolated rolled-back temporary shop):
+    1. Added `'opening_balance'` to `cash_transactions_type_valid` and added owner-only (`aal2`) one-time RPC `public.set_account_opening_balance(uuid, uuid, numeric, text)`.
+    2. Updated `public.apply_cash_transaction_ledger()` to block any outflow taking a cashbook account below zero with `"Not enough money in <account> (৳X available). Pay from another account?"`, unless `app.allow_negative_cash_override = 'true' AND private.is_owner_aal2()`, in which case an explicit override record is inserted into `public.audit_log`. Wired optional `allow_negative_override` across `record_expense`, `record_owner_withdrawal`, `transfer_cash_between_accounts`, `pay_supplier`, `receive_purchase`, `return_sale`, and `exchange_sale` (and dropped replaced signatures cleanly so no stale overloads remain).
+    3. Updated `public.collect_customer_payment(...)` to allocate general due payments automatically across the customer's oldest unpaid invoices first (FIFO), updating `sales.paid_amount` and `sales.due_amount`, and ran a one-time idempotent reconciliation DO block so existing historical due payments (such as Rahim's `INV-BK-0002`) match invoice `due_amount`.
+  - Resolved all 3 moderate Dependabot npm advisories safely using targeted `package.json` `overrides` (`workbox-build` → `glob@^14.0.2`, `minimatch@^11.0.9`; `exceljs` → `uuid@^11.1.1`) verified with `npm audit` (`0 vulnerabilities`), a real ExcelJS `.xlsx` round-trip unit test (`src/features/products/excel.test.ts`), and full Vite PWA build.
+  - Added automated source-scanning i18n test (`src/locales/i18n.test.ts`) failing if any `t('...')` key in `src/` is missing from `en.json` or `bn.json`, and automated Playwright responsive overflow tests (`tests/e2e/smoke.spec.ts`) checking `320px`, `360px`, `390px`, `412px`, `768px`, and `1280px` in both English and বাংলা.
+  - Expected Supabase Security Advisor count after `0013`: **0 errors, 47 expected warnings** (1 Pro-only leaked password + 46 intentional `public` RPCs including `public.set_account_opening_balance`).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

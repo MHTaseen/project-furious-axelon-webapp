@@ -156,6 +156,7 @@ export async function paySupplier(
   supplierId: string,
   values: SupplierPaymentFormValues,
   purchaseId?: string | null,
+  allowNegativeOverride = false,
 ): Promise<string> {
   const { data, error } = await requireClient().rpc('pay_supplier', {
     p_shop_id: shopId,
@@ -166,6 +167,7 @@ export async function paySupplier(
     p_purchase_id: purchaseId ?? null,
     p_reference_no: values.reference_no ?? '',
     p_note: values.note ?? '',
+    p_allow_negative_override: allowNegativeOverride,
   });
   if (error) throw error;
   return data as string;
@@ -265,7 +267,11 @@ export async function fetchPurchases(
   }));
 }
 
-export async function receivePurchase(shopId: string, values: PurchaseFormValues): Promise<string> {
+export async function receivePurchase(
+  shopId: string,
+  values: PurchaseFormValues,
+  allowNegativeOverride = false,
+): Promise<string> {
   const payload = {
     shop_id: shopId,
     supplier_id: values.supplier_id,
@@ -275,6 +281,7 @@ export async function receivePurchase(shopId: string, values: PurchaseFormValues
     payment_method: values.payment_method,
     payment_reference: values.payment_reference ?? '',
     note: values.note ?? '',
+    allow_negative_override: allowNegativeOverride,
     items: values.items.map((item) => ({
       variant_id: item.variant_id,
       quantity: item.quantity,

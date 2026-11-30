@@ -234,6 +234,7 @@ export function PurchasesPage() {
         suppliers={suppliers}
         variants={variants}
         fromOrder={convertingOrder}
+        isOwner={isOwner}
         onSaved={refreshAll}
       />
     </div>

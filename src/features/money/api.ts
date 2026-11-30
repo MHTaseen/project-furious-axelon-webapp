@@ -60,6 +60,7 @@ export async function recordExpenseRpc(params: {
   paymentMethod: PaymentMethod;
   expenseDate: string;
   note: string;
+  allowNegativeOverride?: boolean;
 }): Promise<string> {
   const { data, error } = await requireClient().rpc('record_expense', {
     p_shop_id: params.shopId,
@@ -68,6 +69,7 @@ export async function recordExpenseRpc(params: {
     p_payment_method: params.paymentMethod,
     p_expense_date: params.expenseDate,
     p_note: params.note,
+    p_allow_negative_override: Boolean(params.allowNegativeOverride),
   });
   if (error) throw error;
   return data as string;
@@ -100,6 +102,7 @@ export async function transferCashAccountsRpc(params: {
   toAccountId: string;
   amount: number;
   note: string;
+  allowNegativeOverride?: boolean;
 }): Promise<void> {
   const { error } = await requireClient().rpc('transfer_cash_between_accounts', {
     p_shop_id: params.shopId,
@@ -107,8 +110,25 @@ export async function transferCashAccountsRpc(params: {
     p_to_account_id: params.toAccountId,
     p_amount: params.amount,
     p_note: params.note,
+    p_allow_negative_override: Boolean(params.allowNegativeOverride),
   });
   if (error) throw error;
+}
+
+export async function setAccountOpeningBalanceRpc(params: {
+  shopId: string;
+  accountId: string;
+  amount: number;
+  note?: string;
+}): Promise<string> {
+  const { data, error } = await requireClient().rpc('set_account_opening_balance', {
+    p_shop_id: params.shopId,
+    p_account_id: params.accountId,
+    p_amount: params.amount,
+    p_note: params.note ?? '',
+  });
+  if (error) throw error;
+  return data as string;
 }
 
 export async function fetchOwnerWithdrawals(shopId: string): Promise<OwnerWithdrawalRow[]> {
@@ -128,6 +148,7 @@ export async function recordOwnerWithdrawalRpc(params: {
   paymentMethod: 'cash' | 'bkash' | 'nagad' | 'bank';
   withdrawalDate: string;
   note: string;
+  allowNegativeOverride?: boolean;
 }): Promise<string> {
   const { data, error } = await requireClient().rpc('record_owner_withdrawal', {
     p_shop_id: params.shopId,
@@ -135,6 +156,7 @@ export async function recordOwnerWithdrawalRpc(params: {
     p_payment_method: params.paymentMethod,
     p_withdrawal_date: params.withdrawalDate,
     p_note: params.note,
+    p_allow_negative_override: Boolean(params.allowNegativeOverride),
   });
   if (error) throw error;
   return data as string;

@@ -6,6 +6,7 @@ import type {
   InstallmentPlanRow,
   InstallmentRow,
   Json,
+  RepairJobRow,
   SaleItemRow,
   SaleReturnRow,
   SaleRow,
@@ -31,6 +32,7 @@ export interface CustomerStatementData {
   unpaidSales: SaleRow[];
   entries: CustomerStatementEntry[];
   favoriteItems: { name: string; totalQty: number }[];
+  repairJobs: RepairJobRow[];
 }
 
 export interface InstallmentPlanWithItems extends InstallmentPlanRow {
@@ -118,7 +120,7 @@ export async function fetchCustomerStatement(
   shopId: string,
   customer: CustomerWithDue,
 ): Promise<CustomerStatementData> {
-  const [salesRes, payRes, retRes] = await Promise.all([
+  const [salesRes, payRes, retRes, repairsRes] = await Promise.all([
     requireClient()
       .from('sales')
       .select('*')
@@ -138,6 +140,14 @@ export async function fetchCustomerStatement(
       .eq('shop_id', shopId)
       .eq('customer_id', customer.id)
       .order('return_date', { ascending: false }),
+    requireClient()
+      .from('repair_jobs')
+      .select('*')
+      .eq('shop_id', shopId)
+      .eq('customer_id', customer.id)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(20),
   ]);
 
   if (salesRes.error) throw salesRes.error;
@@ -147,6 +157,7 @@ export async function fetchCustomerStatement(
   const sales = (salesRes.data ?? []) as SaleRow[];
   const payments = (payRes.data ?? []) as CustomerPaymentRow[];
   const returns = (retRes.data ?? []) as SaleReturnRow[];
+  const repairJobs = (repairsRes.data ?? []) as RepairJobRow[];
 
   let favoriteItems: { name: string; totalQty: number }[] = [];
   if (sales.length > 0) {
@@ -178,6 +189,7 @@ export async function fetchCustomerStatement(
     unpaidSales: sales.filter((s) => Number(s.due_amount) > 0),
     entries: buildCustomerStatementRows(sales, payments, returns),
     favoriteItems,
+    repairJobs,
   };
 }
 

@@ -167,6 +167,26 @@ export async function fetchRecentAuditLogs(limit = 20): Promise<AuditLogRow[]> {
   return data ?? [];
 }
 
+export async function fetchAuditLogsWithActors(limit = 30): Promise<{
+  logs: AuditLogRow[];
+  actors: Map<string, { full_name: string; username: string; role: string }>;
+}> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { logs: [], actors: new Map() };
+
+  const [logsRes, profilesRes] = await Promise.all([
+    supabase.from('audit_log').select('*').order('created_at', { ascending: false }).limit(limit),
+    supabase.from('profiles').select('id, full_name, username, role'),
+  ]);
+
+  if (logsRes.error) throw logsRes.error;
+  const actors = new Map<string, { full_name: string; username: string; role: string }>();
+  for (const p of profilesRes.data ?? []) {
+    actors.set(p.id, { full_name: p.full_name, username: p.username, role: p.role });
+  }
+  return { logs: (logsRes.data ?? []) as AuditLogRow[], actors };
+}
+
 export async function updateShopDetails(
   shopId: string,
   patch: Database['public']['Tables']['shops']['Update'],

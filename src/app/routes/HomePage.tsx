@@ -374,11 +374,11 @@ export function HomePage() {
               (salesQuery.data ?? []).slice(0, 5).map((sale) => (
                 <div
                   key={sale.id}
-                  className="border-border flex items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                  className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-mono text-xs font-bold">{sale.invoice_number}</p>
-                    <p className="text-muted-foreground text-xs">
+                    <p className="text-muted-foreground text-xs break-words">
                       {sale.customerName ?? t('sell.walkInCustomer')} ·{' '}
                       {formatDhakaDateTime(sale.created_at, locale)}
                     </p>
@@ -406,9 +406,9 @@ export function HomePage() {
               todayBirthdays.map(({ customer }) => (
                 <div
                   key={customer.id}
-                  className="border-border flex items-center justify-between rounded-lg border p-3 text-sm"
+                  className="border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
                 >
-                  <span className="font-semibold">{customer.name}</span>
+                  <span className="min-w-0 font-semibold break-words">{customer.name}</span>
                   <Button asChild size="sm" variant="outline">
                     <Link to="/customers">{t('customers.sendWish')}</Link>
                   </Button>

@@ -220,9 +220,9 @@ export function OffersAndVouchersTab({
 
         {offers.map((o) => (
           <Card key={o.id}>
-            <CardContent className="flex items-center justify-between gap-2 p-3.5 text-sm">
-              <div>
-                <p className="font-semibold">
+            <CardContent className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm">
+              <div className="min-w-0">
+                <p className="font-semibold break-words">
                   {o.name}{' '}
                   <Badge variant={o.is_active ? 'success' : 'secondary'}>
                     {o.discount_type === 'percent'
@@ -307,9 +307,9 @@ export function OffersAndVouchersTab({
 
         {vouchers.map((v) => (
           <Card key={v.id}>
-            <CardContent className="flex items-center justify-between gap-2 p-3.5 text-sm">
-              <div>
-                <p className="font-mono font-bold">
+            <CardContent className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm">
+              <div className="min-w-0">
+                <p className="font-mono font-bold break-words">
                   {v.code}{' '}
                   <Badge
                     variant={

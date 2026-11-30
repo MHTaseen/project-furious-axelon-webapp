@@ -37,6 +37,7 @@ interface RecordPurchaseDialogProps {
   suppliers: SupplierRow[];
   variants: VariantPickerOption[];
   fromOrder?: PurchaseOrderWithDetails | null;
+  isOwner?: boolean;
   onSaved: () => Promise<void>;
 }
 
@@ -47,11 +48,13 @@ export function RecordPurchaseDialog({
   suppliers,
   variants,
   fromOrder,
+  isOwner = false,
   onSaved,
 }: RecordPurchaseDialogProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const [scannerOpen, setScannerOpen] = React.useState(false);
+  const [allowOverride, setAllowOverride] = React.useState(false);
 
   const variantById = React.useMemo(
     () => new Map(variants.map((v) => [v.variantId, v])),
@@ -165,7 +168,7 @@ export function RecordPurchaseDialog({
 
   const onSubmit = async (values: PurchaseFormValues) => {
     try {
-      await receivePurchase(shopId, values);
+      await receivePurchase(shopId, values, isOwner && allowOverride);
       showToast({ title: t('purchases.receiveSuccess'), variant: 'success' });
       await onSaved();
       onOpenChange(false);
@@ -443,6 +446,18 @@ export function RecordPurchaseDialog({
               <Label htmlFor="pur-note">{t('purchases.note')}</Label>
               <Input id="pur-note" {...form.register('note')} />
             </div>
+
+            {isOwner && Number(watchedPaid) > 0 ? (
+              <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={allowOverride}
+                  onChange={(e) => setAllowOverride(e.target.checked)}
+                  className="size-4"
+                />
+                <span>{t('money.ownerNegativeOverride')}</span>
+              </label>
+            ) : null}
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:shrink-0 cursor-pointer',
+  'inline-flex max-w-full items-center justify-center gap-2 rounded-lg text-center text-sm sm:text-base font-medium leading-tight whitespace-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 sm:[&_svg]:size-5 [&_svg]:shrink-0 cursor-pointer',
   {
     variants: {
       variant: {
@@ -17,10 +17,10 @@ const buttonVariants = cva(
       },
       size: {
         // Minimum 44x44px tap target per design guidelines (Section 4)
-        default: 'min-h-11 px-5 py-2.5',
-        sm: 'min-h-11 px-4 text-sm',
-        lg: 'min-h-12 px-7 text-base',
-        icon: 'size-11',
+        default: 'min-h-11 px-3.5 py-2 sm:px-5 sm:py-2.5',
+        sm: 'min-h-11 px-3 py-1.5 text-xs sm:px-4 sm:text-sm',
+        lg: 'min-h-12 px-5 py-2.5 text-base sm:px-7',
+        icon: 'size-11 shrink-0',
       },
     },
     defaultVariants: {

@@ -2034,6 +2034,7 @@ export type Database = {
           p_purchase_id?: string | null;
           p_reference_no?: string;
           p_note?: string;
+          p_allow_negative_override?: boolean;
         };
         Returns: string;
       };
@@ -2141,6 +2142,7 @@ export type Database = {
           p_payment_method?: string;
           p_expense_date?: string | null;
           p_note?: string;
+          p_allow_negative_override?: boolean;
         };
         Returns: string;
       };
@@ -2151,6 +2153,7 @@ export type Database = {
           p_payment_method?: string;
           p_withdrawal_date?: string | null;
           p_note?: string;
+          p_allow_negative_override?: boolean;
         };
         Returns: string;
       };
@@ -2161,8 +2164,18 @@ export type Database = {
           p_to_account_id: string;
           p_amount: number;
           p_note?: string;
+          p_allow_negative_override?: boolean;
         };
         Returns: undefined;
+      };
+      set_account_opening_balance: {
+        Args: {
+          p_shop_id: string;
+          p_account_id: string;
+          p_amount: number;
+          p_note?: string;
+        };
+        Returns: string;
       };
       close_daily_cash: {
         Args: {

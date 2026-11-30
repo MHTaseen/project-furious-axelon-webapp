@@ -1008,7 +1008,7 @@ export function SellPage() {
                       </div>
                     </div>
 
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button type="button" variant="outline" onClick={() => void handleHoldBill()}>
                         <PauseCircle className="size-4" aria-hidden="true" />
                         <span>{t('sell.holdBill')}</span>
@@ -1037,6 +1037,7 @@ export function SellPage() {
           products={posProducts}
           isLoading={salesQuery.isLoading}
           canManage={canManage}
+          isOwner={isOwner}
           onViewReceipt={setReceiptSale}
           onChanged={refreshAll}
         />
@@ -1110,10 +1111,10 @@ export function SellPage() {
             {heldBills.map((hb) => (
               <div
                 key={hb.id}
-                className="border-border flex items-center justify-between gap-2 rounded-xl border p-3"
+                className="border-border flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
               >
-                <div>
-                  <p className="font-medium">{hb.label}</p>
+                <div className="min-w-0">
+                  <p className="font-medium break-words">{hb.label}</p>
                   <p className="text-muted-foreground text-xs">
                     {formatDhakaDateTime(hb.created_at, locale)}
                   </p>

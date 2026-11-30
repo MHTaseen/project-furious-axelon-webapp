@@ -160,7 +160,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="bg-background text-foreground flex min-h-dvh flex-col md:flex-row">
+    <div className="bg-background text-foreground flex min-h-dvh flex-col overflow-x-clip md:flex-row">
       <a
         href="#main-content"
         className="bg-primary text-primary-foreground sr-only fixed top-4 left-4 z-50 rounded-lg px-4 py-2 focus:not-sr-only"
@@ -410,11 +410,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             style={{ backgroundColor: 'var(--shop-accent)' }}
             aria-hidden="true"
           />
-          <div className="flex items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-1.5 px-3 py-2 sm:gap-2 sm:px-4 sm:py-2.5">
             <div className="min-w-0 flex-1">
               <ShopSwitcher />
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
               {!isOnline || pendingCount > 0 ? (
                 <Badge
                   variant="secondary"
@@ -477,7 +477,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main
           id="main-content"
-          className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-10"
+          className="mx-auto w-full max-w-5xl min-w-0 flex-1 px-3 py-5 pb-24 sm:px-4 sm:py-6 md:px-8 md:py-8 md:pb-10"
         >
           {!isOnline && isInternetOnlyRoute ? (
             <div
@@ -507,7 +507,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   end={item.to === '/'}
                   className={({ isActive }) =>
                     cn(
-                      'flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-xs font-medium transition-colors',
+                      'flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[11px] font-medium transition-colors sm:gap-1 sm:px-1 sm:text-xs',
                       isActive
                         ? 'text-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground',
@@ -516,7 +516,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   style={({ isActive }) => (isActive ? { color: 'var(--shop-accent)' } : undefined)}
                 >
                   <Icon className="size-5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{t(item.labelKey)}</span>
+                  <span className="max-w-full truncate">{t(item.labelKey)}</span>
                 </NavLink>
               </li>
             );

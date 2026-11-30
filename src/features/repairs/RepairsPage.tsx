@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileDown, Plus, ShieldCheck, Wrench } from 'lucide-react';
+import { FileDown, Plus, ShieldCheck, UserPlus, Wrench } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,11 +27,18 @@ import {
   updateWarrantyClaimRpc,
   type RepairJobWithParts,
 } from '@/features/repairs/api';
-import { buildPosProductOptions } from '@/features/sell/api';
+import { buildPosProductOptions, fetchCustomersWithDues } from '@/features/sell/api';
+import { QuickCustomerDialog } from '@/features/sell/components/QuickCustomerDialog';
 import { useShop } from '@/features/shops/ShopProvider';
-import type { RepairJobStatus, WarrantyClaimStatus } from '@/lib/database.types';
+import type { CustomerRow, RepairJobStatus, WarrantyClaimStatus } from '@/lib/database.types';
 import { mapDatabaseError } from '@/lib/errors';
-import { formatBDT, formatDhakaDateTime, formatQty, getDhakaISODate } from '@/lib/format';
+import {
+  formatBDPhoneDisplay,
+  formatBDT,
+  formatDhakaDateTime,
+  formatQty,
+  getDhakaISODate,
+} from '@/lib/format';
 
 const REPAIR_STATUSES: RepairJobStatus[] = ['received', 'in_progress', 'ready', 'delivered'];
 const WARRANTY_STATUSES: WarrantyClaimStatus[] = [
@@ -105,6 +112,8 @@ export function RepairsPage() {
 
   // New Repair Job state
   const [newJobOpen, setNewJobOpen] = React.useState(false);
+  const [jobCustomerId, setJobCustomerId] = React.useState<string>('');
+  const [jobCustomerSearch, setJobCustomerSearch] = React.useState('');
   const [jobCustomerName, setJobCustomerName] = React.useState('');
   const [jobCustomerPhone, setJobCustomerPhone] = React.useState('');
   const [jobBikeModel, setJobBikeModel] = React.useState('');
@@ -113,6 +122,7 @@ export function RepairsPage() {
   const [jobMechanic, setJobMechanic] = React.useState('');
   const [jobLabor, setJobLabor] = React.useState('0');
   const [savingJob, setSavingJob] = React.useState(false);
+  const [quickCustTarget, setQuickCustTarget] = React.useState<'job' | 'claim' | null>(null);
 
   // Add Part state
   const [partJobId, setPartJobId] = React.useState<string | null>(null);
@@ -123,11 +133,27 @@ export function RepairsPage() {
   // New Warranty Claim state
   const [newClaimOpen, setNewClaimOpen] = React.useState(false);
   const [claimVariantId, setClaimVariantId] = React.useState('');
+  const [claimCustomerId, setClaimCustomerId] = React.useState<string>('');
   const [claimCustomerName, setClaimCustomerName] = React.useState('');
   const [claimCustomerPhone, setClaimCustomerPhone] = React.useState('');
   const [claimSerial, setClaimSerial] = React.useState('');
   const [claimIssue, setClaimIssue] = React.useState('');
   const [savingClaim, setSavingClaim] = React.useState(false);
+
+  const customersQuery = useQuery({
+    queryKey: ['shop-customers', shopId],
+    enabled: shopId !== null,
+    queryFn: () => fetchCustomersWithDues(shopId as string),
+  });
+
+  const customers = React.useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
+  const filteredCustomers = React.useMemo(() => {
+    const q = jobCustomerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.phone ?? '').toLowerCase().includes(q),
+    );
+  }, [customers, jobCustomerSearch]);
 
   const metaQuery = useQuery({
     queryKey: ['shop-catalog-meta', shopId],
@@ -174,6 +200,7 @@ export function RepairsPage() {
     try {
       const res = await createRepairJobRpc({
         shopId,
+        customerId: jobCustomerId || null,
         customerName: jobCustomerName.trim() || t('sell.walkInCustomer'),
         customerPhone: jobCustomerPhone.trim(),
         bikeModel: jobBikeModel.trim(),
@@ -184,6 +211,8 @@ export function RepairsPage() {
       });
       showToast({ title: t('repairs.jobCreated', { number: res.job_number }), variant: 'success' });
       setNewJobOpen(false);
+      setJobCustomerId('');
+      setJobCustomerSearch('');
       setJobCustomerName('');
       setJobCustomerPhone('');
       setJobBikeModel('');
@@ -254,6 +283,7 @@ export function RepairsPage() {
       const res = await createWarrantyClaimRpc({
         shopId,
         variantId: claimVariantId,
+        customerId: claimCustomerId || null,
         customerName: claimCustomerName.trim() || t('sell.walkInCustomer'),
         customerPhone: claimCustomerPhone.trim(),
         serialNumber: claimSerial.trim(),
@@ -265,6 +295,7 @@ export function RepairsPage() {
       });
       setNewClaimOpen(false);
       setClaimVariantId('');
+      setClaimCustomerId('');
       setClaimCustomerName('');
       setClaimCustomerPhone('');
       setClaimSerial('');
@@ -516,12 +547,56 @@ export function RepairsPage() {
             <DialogTitle>{t('repairs.newJob')}</DialogTitle>
           </DialogHeader>
           <form onSubmit={(e) => void handleCreateJob(e)} className="space-y-3">
+            <div className="space-y-2 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>{t('repairs.selectCustomer')}</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setQuickCustTarget('job')}
+                >
+                  <UserPlus className="size-3.5" aria-hidden="true" />
+                  <span>{t('sell.quickAddCustomer')}</span>
+                </Button>
+              </div>
+              <Input
+                value={jobCustomerSearch}
+                onChange={(e) => setJobCustomerSearch(e.target.value)}
+                placeholder={t('customers.searchPlaceholder')}
+              />
+              <select
+                value={jobCustomerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setJobCustomerId(id);
+                  const found = customers.find((c) => c.id === id);
+                  if (found) {
+                    setJobCustomerName(found.name);
+                    setJobCustomerPhone(found.phone ?? '');
+                  }
+                }}
+                className="border-input bg-background flex h-11 w-full rounded-lg border px-3 text-sm"
+              >
+                <option value="">{t('sell.walkInCustomer')}</option>
+                {filteredCustomers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.phone ? ` (${formatBDPhoneDisplay(c.phone)})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>{t('customers.name')}</Label>
                 <Input
                   value={jobCustomerName}
-                  onChange={(e) => setJobCustomerName(e.target.value)}
+                  onChange={(e) => {
+                    setJobCustomerName(e.target.value);
+                    if (jobCustomerId) setJobCustomerId('');
+                  }}
                   placeholder={t('sell.walkInCustomer')}
                 />
               </div>
@@ -655,12 +730,50 @@ export function RepairsPage() {
                 ))}
               </select>
             </div>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>{t('repairs.selectCustomer')}</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setQuickCustTarget('claim')}
+                >
+                  <UserPlus className="size-3.5" aria-hidden="true" />
+                  <span>{t('sell.quickAddCustomer')}</span>
+                </Button>
+              </div>
+              <select
+                value={claimCustomerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setClaimCustomerId(id);
+                  const found = customers.find((c) => c.id === id);
+                  if (found) {
+                    setClaimCustomerName(found.name);
+                    setClaimCustomerPhone(found.phone ?? '');
+                  }
+                }}
+                className="border-input bg-background flex h-11 w-full rounded-lg border px-3 text-sm"
+              >
+                <option value="">{t('sell.walkInCustomer')}</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                    {c.phone ? ` (${formatBDPhoneDisplay(c.phone)})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>{t('customers.name')}</Label>
                 <Input
                   value={claimCustomerName}
-                  onChange={(e) => setClaimCustomerName(e.target.value)}
+                  onChange={(e) => {
+                    setClaimCustomerName(e.target.value);
+                    if (claimCustomerId) setClaimCustomerId('');
+                  }}
                   placeholder={t('sell.walkInCustomer')}
                 />
               </div>
@@ -692,6 +805,24 @@ export function RepairsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <QuickCustomerDialog
+        open={quickCustTarget !== null}
+        onOpenChange={(o) => !o && setQuickCustTarget(null)}
+        onCreated={async (created: CustomerRow) => {
+          await queryClient.invalidateQueries({ queryKey: ['shop-customers', shopId] });
+          if (quickCustTarget === 'job') {
+            setJobCustomerId(created.id);
+            setJobCustomerName(created.name);
+            setJobCustomerPhone(created.phone ?? '');
+          } else if (quickCustTarget === 'claim') {
+            setClaimCustomerId(created.id);
+            setClaimCustomerName(created.name);
+            setClaimCustomerPhone(created.phone ?? '');
+          }
+          setQuickCustTarget(null);
+        }}
+      />
     </div>
   );
 }

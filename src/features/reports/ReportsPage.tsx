@@ -317,7 +317,7 @@ export function ReportsPage() {
                   <CardContent className="space-y-2 p-4">
                     <p className="text-sm font-semibold">{t('reports.byPaymentMethod')}</p>
                     {paymentBreakdown.map((p) => (
-                      <div key={p.method} className="flex justify-between text-sm">
+                      <div key={p.method} className="flex flex-wrap justify-between gap-2 text-sm">
                         <span>
                           {t(`sell.payMethod_${p.method}`)} ({p.count})
                         </span>
@@ -331,7 +331,10 @@ export function ReportsPage() {
                   <CardContent className="space-y-2 p-4">
                     <p className="text-sm font-semibold">{t('reports.staffSalesAndDiscounts')}</p>
                     {staffDiscounts.map((st) => (
-                      <div key={st.staffId} className="flex justify-between text-sm">
+                      <div
+                        key={st.staffId}
+                        className="flex flex-wrap justify-between gap-2 text-sm"
+                      >
                         <span>
                           {st.staffName} ({st.bills})
                         </span>
@@ -360,8 +363,11 @@ export function ReportsPage() {
                   ) : (
                     <div className="divide-border divide-y text-sm">
                       {bestSellers.slice(0, 20).map((b, idx) => (
-                        <div key={b.variantId} className="flex items-center justify-between py-2">
-                          <span>
+                        <div
+                          key={b.variantId}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2"
+                        >
+                          <span className="min-w-0 break-words">
                             {idx + 1}. <strong>{b.productName}</strong>
                             {b.variantName !== 'Default' ? ` (${b.variantName})` : ''}
                           </span>
@@ -380,7 +386,7 @@ export function ReportsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold">{t('reports.productSalesHistory')}</p>
                     <Input
-                      className="w-60"
+                      className="w-full sm:w-60"
                       placeholder={t('reports.filterByProduct')}
                       value={productSearch}
                       onChange={(e) => setProductSearch(e.target.value)}
@@ -520,7 +526,10 @@ export function ReportsPage() {
                 <CardContent className="space-y-3 p-4">
                   <p className="text-sm font-semibold">{t('reports.customerDuesAging')}</p>
                   {duesAging.map((b) => (
-                    <div key={b.bucket} className="flex items-center justify-between text-sm">
+                    <div
+                      key={b.bucket}
+                      className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                    >
                       <span>
                         {b.bucket} {t('products.days')} ({b.count})
                       </span>
@@ -539,8 +548,11 @@ export function ReportsPage() {
                     <p className="text-muted-foreground text-sm">{t('suppliers.emptyTitle')}</p>
                   ) : (
                     data.suppliers.map((sup) => (
-                      <div key={sup.id} className="flex items-center justify-between text-sm">
-                        <span>{sup.name}</span>
+                      <div
+                        key={sup.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                      >
+                        <span className="min-w-0 break-words">{sup.name}</span>
                         <Badge
                           variant={
                             Number(sup.balance) > 0

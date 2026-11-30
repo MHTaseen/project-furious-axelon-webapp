@@ -5,13 +5,21 @@
 
 ---
 
-## A. SQL Files to Run in Supabase SQL Editor — COMPLETED
+## A. SQL Files to Run in Supabase SQL Editor
 
-> **STATUS: DONE (2026-11-30).** All migrations `0001`–`0012` are applied in Supabase, all automated SQL tests `01`–`10` pass, and **Supabase Security Advisor reports 0 errors**. Do NOT edit any applied migration (`0001`–`0012`).
+> **STATUS (`0001`–`0012`): DONE (2026-11-30).** Migrations `0001`–`0012` and tests `01`–`10` are already applied and passing. Do NOT edit or re-run `0001`–`0012`.
+>
+> **PENDING (Round 3):** Run the 3 files below in exact order in Supabase SQL Editor, then check **Security Advisor** (expected: **0 errors**, 47 expected warnings).
 >
 > **Never run `supabase db push`** unless earlier SQL-Editor migrations are first marked with `supabase migration repair`.
 
-### Step 1 — Migrations Applied (In Exact Order)
+### Pending Round 3 SQL (Run In Exact Order)
+
+- [ ] **1.** `supabase/migrations/0013_round3_fixes.sql` — One-time cashbook opening balances (`set_account_opening_balance`), no-negative-account enforcement + logged owner `aal2` override across all outflow RPCs, FIFO invoice allocation in `collect_customer_payment`, and one-time historical invoice due reconciliation (fixes `INV-BK-0002` Rahim etc.).
+- [ ] **2.** `supabase/tests/01_verify_rls.sql` — Re-verify global RLS, grants, `private` schema, `anon` boundary, and `search_path` after `0013`.
+- [ ] **3.** `supabase/tests/11_test_round3_fixes.sql` — Executes every new & modified function in `0013` in an isolated rolled-back shop (opening balance, negative guard across expense/withdrawal/transfer/purchase/supplier payment/sale return/sale exchange, logged owner override, manager override block, FIFO multi-invoice allocation).
+
+### Step 1 — Previously Applied Migrations (`0001`–`0012`)
 
 - [x] `supabase/migrations/0001_stage1_foundation.sql` through `0004_staff_delete_and_fixes.sql` (Stages 1–2)
 - [x] `supabase/migrations/0005_stage3_purchases_and_stock.sql` — Duplicate product unique index, 12 Stage 3 tables, `private.validate_business_date`, cross-shop composite FKs, supplier credit balances, authoritative DB-derived return costs, PO validation, RLS (cashiers blocked), and 8 atomic RPCs.
@@ -155,6 +163,17 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 2. **Mobile & Desktop Responsive Check:** Open `https://furious-axelon.vercel.app` on a mobile phone (360px–390px) and desktop → verify zero horizontal scroll, readable typography, bottom 5-tab bar on mobile, and clean dark/light mode in both English and বাংলা.
 3. **Security Headers Check:** Inspect network response headers on `https://furious-axelon.vercel.app` → confirm `Content-Security-Policy` (including `worker-src 'self'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
 4. **User Guide:** Review `docs/USER_GUIDE.md` for daily store workflows and staff onboarding.
+
+### Round 3 — Polish, Cashbook Safety, FIFO Dues, Audit Log & Responsive Verification
+
+1. **Customer Due Badges & "Has Due" Filter:** Open **Customers & WhatsApp** → confirm every customer card shows per-shop due & total due badges (`Shop due` / `Total due` / `No Due`). Click **Has Due** filter → shows only customers with unpaid dues.
+2. **Collect Due FIFO & Reconciled Existing Data:** Open **Sell → Sales & Returns** → confirm `INV-BK-0002` (Rahim) now shows **Paid** (`due_amount = 0`) after `0013` reconciliation. Create 2 unpaid credit sales for a customer, then collect a partial due payment via **Customers → Collect Due** → confirm the oldest invoice clears to **Paid** first and the remainder reduces the second invoice's due badge.
+3. **One-Time Opening Balance (Owner Only):** Open **Money & Cashbook → Cashbook** → click **Set Opening Balance** on `Cash in Hand`, `Bank Account`, `bKash`, and `Nagad`, enter amounts → balances update with an `opening_balance` cashbook entry and show an **Opening set** badge (button disappears; cannot be set a second time).
+4. **No Negative Accounts & Logged Owner Override:** Try recording an expense, supplier payment, sale refund, withdrawal, or transfer larger than an account's available balance → refused with `"Not enough money in <account> (৳X available). Pay from another account?"` (in EN & বাংলা). As **Manager**, verify no override checkbox appears. As **Owner (2FA)**, tick **Owner override: allow negative account balance (logged)** and submit → succeeds and logs an explicit override entry in **Settings → Security & PIN → Audit Log**.
+5. **Repair Job Customer Search & Quick Add:** Switch to **Bike Parts & Accessories → Repairs & Warranty → New Repair Job** → search an existing customer by name/phone and select them, OR click **+ Customer** to quick-add one inline → save repair job → open **Customers → Statement** for that customer and confirm the linked Repair Job appears in their history!
+6. **Human-Readable Audit Log:** Open **Settings → Security & PIN** → scroll to **Recent Audit Activity** → confirm every entry displays a clear plain-language description in English and বাংলা with WHO did it (e.g., `"Store Owner processed sale return SR-BK-0001..."`) instead of raw `"INSERT sale_returns"`.
+7. **Zero Untranslated Labels:** Toggle **English / বাংলা** across Customers, Products, Purchases, Sell, Money, Reports, Repairs, and Settings → confirm no raw keys like `customers.name` or `common.all` appear anywhere.
+8. **Responsive Layout (`320px`–`1280px`):** Test on narrow mobile (`320px`, `360px`, `390px`, `412px`), tablet (`768px`), and desktop (`1280px`) in both English and বাংলা → confirm zero horizontal scrollbar, no clipped text, and no buttons extending outside cards or dialogs.
 
 ---
 

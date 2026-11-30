@@ -214,6 +214,19 @@ export function mapDatabaseError(
     return t('errors.invalidOfflineTimestamp');
   }
 
+  // Not enough money in Cash in Hand (৳200.00 available). Pay from another account?
+  const notEnoughMoneyMatch = raw.match(/Not enough money in (.+?) \((৳[0-9,.-]+) available\)/i);
+  if (notEnoughMoneyMatch) {
+    return t('errors.notEnoughMoneyInAccount', {
+      account: notEnoughMoneyMatch[1] ?? '',
+      available: notEnoughMoneyMatch[2] ?? '৳0.00',
+    });
+  }
+
+  if (/Opening balance has already been set/i.test(raw)) {
+    return t('errors.openingBalanceAlreadySet');
+  }
+
   if (/Choose two different accounts to transfer between/i.test(raw)) {
     return t('errors.transferSameAccount');
   }

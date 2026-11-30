@@ -378,6 +378,7 @@ export async function returnSaleRpc(params: {
   refundMethod: RefundMethod;
   restockCondition: 'restock' | 'damaged';
   reason: string;
+  allowNegativeOverride?: boolean;
   items: { sale_item_id: string; quantity: number }[];
 }): Promise<string> {
   const { data, error } = await requireClient().rpc('return_sale', {
@@ -387,6 +388,7 @@ export async function returnSaleRpc(params: {
       refund_method: params.refundMethod,
       restock_condition: params.restockCondition,
       reason: params.reason,
+      allow_negative_override: Boolean(params.allowNegativeOverride),
       items: params.items,
     } as unknown as Json,
   });
@@ -400,6 +402,7 @@ export async function exchangeSaleRpc(params: {
   paymentMethod: RefundMethod;
   restockCondition: 'restock' | 'damaged';
   reason: string;
+  allowNegativeOverride?: boolean;
   returnItems: { sale_item_id: string; quantity: number }[];
   newItems: { variant_id: string; quantity: number }[];
 }): Promise<ExchangeSaleResult> {
@@ -410,6 +413,7 @@ export async function exchangeSaleRpc(params: {
       payment_method: params.paymentMethod,
       restock_condition: params.restockCondition,
       reason: params.reason,
+      allow_negative_override: Boolean(params.allowNegativeOverride),
       return_items: params.returnItems,
       new_items: params.newItems,
     } as unknown as Json,

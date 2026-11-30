@@ -389,6 +389,33 @@ function CustomerStatementDialog({
               </div>
             ) : null}
 
+            {statementQuery.data.repairJobs.length > 0 ? (
+              <div className="bg-muted/30 space-y-1.5 rounded-xl border p-3">
+                <p className="text-muted-foreground text-xs font-semibold uppercase">
+                  {t('repairs.tabRepairs')}
+                </p>
+                <div className="space-y-1.5 text-xs">
+                  {statementQuery.data.repairJobs.map((rj) => (
+                    <div
+                      key={rj.id}
+                      className="bg-background flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-semibold">{rj.job_number}</span>
+                        {rj.bike_model ? ` · ${rj.bike_model}` : ''} · {rj.problem}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline">{t(`repairs.status_${rj.status}`)}</Badge>
+                        <span className="font-semibold tabular-nums">
+                          {formatBDT(Number(rj.total_amount))}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             {statementQuery.data.entries.length > 0 ? (
               <div className="max-h-80 overflow-x-auto overflow-y-auto rounded-lg border">
                 <table className="w-full text-left text-sm">
@@ -473,6 +500,7 @@ export function CustomersPage() {
 
   const [tab, setTab] = React.useState<CustomerHubTab>('directory');
   const [search, setSearch] = React.useState('');
+  const [onlyWithDue, setOnlyWithDue] = React.useState(false);
   const [formOpen, setFormOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<CustomerWithDue | null>(null);
   const [collecting, setCollecting] = React.useState<CustomerWithDue | null>(null);
@@ -538,6 +566,7 @@ export function CustomersPage() {
   const refreshAll = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['shop-customers', shopId] }),
+      queryClient.invalidateQueries({ queryKey: ['shop-sales', shopId] }),
       queryClient.invalidateQueries({ queryKey: ['customer-statement'] }),
       queryClient.invalidateQueries({ queryKey: ['shop-emi-plans', shopId] }),
       queryClient.invalidateQueries({ queryKey: ['whatsapp-templates'] }),
@@ -547,14 +576,16 @@ export function CustomersPage() {
 
   const filteredCustomers = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(
-      (c) =>
+    return customers.filter((c) => {
+      if (onlyWithDue && c.shopDue <= 0 && c.totalDue <= 0) return false;
+      if (!q) return true;
+      return (
         c.name.toLowerCase().includes(q) ||
         (c.phone ?? '').toLowerCase().includes(q) ||
-        c.address.toLowerCase().includes(q),
-    );
-  }, [customers, search]);
+        c.address.toLowerCase().includes(q)
+      );
+    });
+  }, [customers, search, onlyWithDue]);
 
   const dueCustomers = React.useMemo(
     () => customers.filter((c) => c.shopDue > 0).sort((a, b) => b.shopDue - a.shopDue),
@@ -673,16 +704,28 @@ export function CustomersPage() {
                 className="pl-10"
               />
             </div>
-            <Button
-              type="button"
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
-              }}
-            >
-              <Plus className="size-4" />
-              <span>{t('customers.addCustomer')}</span>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant={onlyWithDue ? 'default' : 'outline'}
+                onClick={() => setOnlyWithDue((prev) => !prev)}
+              >
+                <Wallet className="size-4" aria-hidden="true" />
+                <span>
+                  {t('customers.filterHasDue')} ({dueCustomers.length})
+                </span>
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus className="size-4" />
+                <span>{t('customers.addCustomer')}</span>
+              </Button>
+            </div>
           </div>
 
           {customersQuery.isLoading ? (
@@ -708,21 +751,22 @@ export function CustomersPage() {
                         </Badge>
                         {c.shopDue > 0 ? (
                           <Badge variant="warning">
-                            {t('suppliers.dueShort')}: {formatBDT(c.shopDue)}
+                            {t('customers.shopDueLabel')}: {formatBDT(c.shopDue)}
+                          </Badge>
+                        ) : (
+                          <Badge variant="success">{t('customers.noDueBadge')}</Badge>
+                        )}
+                        {c.totalDue > 0 && Math.abs(c.totalDue - c.shopDue) > 0.005 ? (
+                          <Badge variant="outline">
+                            {t('customers.totalDueAllShops')}: {formatBDT(c.totalDue)}
                           </Badge>
                         ) : null}
                         {c.loyalty_points > 0 ? (
                           <Badge variant="outline">{c.loyalty_points} pts</Badge>
                         ) : null}
                       </div>
-                      <p className="text-muted-foreground text-xs sm:text-sm">
-                        {[
-                          c.phone ? formatBDPhoneDisplay(c.phone) : null,
-                          c.address || null,
-                          c.totalDue > c.shopDue
-                            ? `${t('customers.totalDueAllShops')}: ${formatBDT(c.totalDue)}`
-                            : null,
-                        ]
+                      <p className="text-muted-foreground text-xs break-words sm:text-sm">
+                        {[c.phone ? formatBDPhoneDisplay(c.phone) : null, c.address || null]
                           .filter(Boolean)
                           .join(' · ') || '—'}
                       </p>
@@ -818,7 +862,7 @@ export function CustomersPage() {
                         </strong>
                       </p>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
                         size="sm"
@@ -1001,10 +1045,10 @@ export function CustomersPage() {
                   return (
                     <div
                       key={customer.id}
-                      className="border-border flex items-center justify-between gap-2 rounded-xl border p-3"
+                      className="border-border flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3"
                     >
-                      <div>
-                        <p className="font-semibold">{customer.name}</p>
+                      <div className="min-w-0">
+                        <p className="font-semibold break-words">{customer.name}</p>
                         <p className="text-muted-foreground text-xs">
                           {isToday
                             ? t('customers.birthdayToday')
@@ -1074,7 +1118,7 @@ export function CustomersPage() {
                     <strong>{currentBroadcastTarget.name}</strong> (
                     {formatBDPhoneDisplay(currentBroadcastTarget.phone ?? '')})
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <a
                       href={buildWhatsAppLink(
                         currentBroadcastTarget.phone,
@@ -1305,7 +1349,7 @@ function TemplateEditorCard({
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-semibold">{template.title}</p>
           <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
             {saving ? t('common.saving') : t('common.save')}

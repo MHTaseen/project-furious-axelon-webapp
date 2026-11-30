@@ -164,15 +164,18 @@ function PaySupplierDialog({
   supplier,
   onClose,
   shopId,
+  isOwner,
   onPaid,
 }: {
   supplier: SupplierRow | null;
   onClose: () => void;
   shopId: string;
+  isOwner: boolean;
   onPaid: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
+  const [allowOverride, setAllowOverride] = React.useState(false);
 
   const form = useForm<SupplierPaymentFormInput, unknown, SupplierPaymentFormValues>({
     resolver: zodResolver(supplierPaymentSchema),
@@ -189,7 +192,7 @@ function PaySupplierDialog({
 
   const onSubmit = async (values: SupplierPaymentFormValues) => {
     try {
-      await paySupplier(shopId, supplier.id, values);
+      await paySupplier(shopId, supplier.id, values, null, isOwner && allowOverride);
       showToast({ title: t('suppliers.paymentSuccess'), variant: 'success' });
       await onPaid();
       onClose();
@@ -261,6 +264,18 @@ function PaySupplierDialog({
             <Label htmlFor="pay-note">{t('purchases.note')}</Label>
             <Input id="pay-note" {...form.register('note')} />
           </div>
+
+          {isOwner ? (
+            <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={allowOverride}
+                onChange={(e) => setAllowOverride(e.target.checked)}
+                className="size-4"
+              />
+              <span>{t('money.ownerNegativeOverride')}</span>
+            </label>
+          ) : null}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -623,6 +638,7 @@ export function SuppliersTab({
         supplier={paying}
         onClose={() => setPaying(null)}
         shopId={shop.id}
+        isOwner={isOwner}
         onPaid={onChanged}
       />
 

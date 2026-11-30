@@ -1,7 +1,39 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Furious Axelon E2E verification', () => {
-  test('renders private login screen, toggles EN/BN and dark mode with zero console errors or overflow', async ({
+const RESPONSIVE_WIDTHS = [320, 360, 390, 412, 768, 1280] as const;
+
+async function assertNoHorizontalOverflowOrClippedButtons(page: import('@playwright/test').Page) {
+  const result = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const sw = document.documentElement.scrollWidth;
+    const clippedButtons: string[] = [];
+
+    for (const el of document.querySelectorAll('button, a')) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      // Ignore screen-reader-only skip links
+      if (el.className.includes('sr-only')) continue;
+      if (rect.right > vw + 2 || rect.left < -2) {
+        clippedButtons.push(
+          `${(el.textContent ?? '').trim().slice(0, 30)} [left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vw=${vw}]`,
+        );
+      }
+    }
+
+    return { vw, sw, clippedButtons };
+  });
+
+  expect(
+    result.sw,
+    `Horizontal overflow detected: scrollWidth=${result.sw} > clientWidth=${result.vw}`,
+  ).toBeLessThanOrEqual(result.vw);
+  expect(result.clippedButtons, 'Buttons/links overflow viewport').toEqual([]);
+}
+
+test.describe('Furious Axelon E2E & responsive verification', () => {
+  test('renders private login screen, toggles EN/BN and dark mode with zero console errors', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -15,7 +47,7 @@ test.describe('Furious Axelon E2E verification', () => {
 
     await expect(page.getByRole('heading', { name: 'Furious Axelon' })).toBeVisible();
     await expect(page.getByLabel('Username or Email')).toBeVisible();
-    await expect(page.getByLabel('Password')).toBeVisible();
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
 
     // No public sign-up option anywhere
@@ -24,6 +56,7 @@ test.describe('Furious Axelon E2E verification', () => {
     // Switch to Bangla
     await page.getByRole('button', { name: 'Switch language' }).click();
     await expect(page.getByRole('heading', { name: 'ফিউরিয়াস অ্যাক্সেলন' })).toBeVisible();
+    await assertNoHorizontalOverflowOrClippedButtons(page);
 
     // Switch back to English
     await page.getByRole('button', { name: 'ভাষা পরিবর্তন করুন' }).click();
@@ -33,16 +66,39 @@ test.describe('Furious Axelon E2E verification', () => {
     await page.getByRole('button', { name: 'Switch to dark mode' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
 
-    // Verify no horizontal overflow (360px mobile & desktop)
-    const hasOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    );
-    expect(hasOverflow).toBe(false);
-
+    await assertNoHorizontalOverflowOrClippedButtons(page);
     expect(consoleErrors).toEqual([]);
   });
 
-  test('gates all protected app routes behind login when unauthenticated', async ({ page }) => {
+  test('has zero horizontal scrolling or clipped buttons across 320px-1280px in English and Bangla', async ({
+    page,
+  }) => {
+    for (const width of RESPONSIVE_WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+
+      // Check login page in English & Bangla
+      await page.goto('/');
+      await expect(page.getByRole('button', { name: /Sign in|সাইন ইন/ })).toBeVisible();
+      await assertNoHorizontalOverflowOrClippedButtons(page);
+
+      const langBtn = page.getByRole('button', { name: /Switch language|ভাষা পরিবর্তন করুন/ });
+      await langBtn.click();
+      await assertNoHorizontalOverflowOrClippedButtons(page);
+      await langBtn.click();
+
+      // Check public catalog route at every width
+      await page.goto('/catalog/nonexistent-shop-check');
+      await expect(
+        page.getByRole('heading', { name: /Catalog Not Available|ক্যাটালগ উপলব্ধ নয়/ }),
+      ).toBeVisible();
+      await assertNoHorizontalOverflowOrClippedButtons(page);
+    }
+  });
+
+  test('gates all protected app routes behind login when unauthenticated and has zero overflow at 360px', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
     for (const path of [
       '/sell',
       '/products',
@@ -56,16 +112,7 @@ test.describe('Furious Axelon E2E verification', () => {
     ]) {
       await page.goto(path);
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+      await assertNoHorizontalOverflowOrClippedButtons(page);
     }
-  });
-
-  test('renders public catalog route cleanly without requiring login', async ({ page }) => {
-    await page.goto('/catalog/nonexistent-shop-check');
-    await expect(page.getByRole('heading', { name: 'Catalog Not Available' })).toBeVisible();
-
-    const hasOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    );
-    expect(hasOverflow).toBe(false);
   });
 });

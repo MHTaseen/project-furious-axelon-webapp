@@ -36,8 +36,8 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { appPinSchema, type AppPinFormValues } from '@/features/auth/schemas';
 import {
   createNewShop,
+  fetchAuditLogsWithActors,
   fetchOwnerAppSettings,
-  fetchRecentAuditLogs,
   fetchRecycleBinItems,
   permanentlyDeleteRecycleBinItem,
   restoreRecycleBinItem,
@@ -46,6 +46,7 @@ import {
   updateShopDetails,
   type RecycleBinEntry,
 } from '@/features/settings/api';
+import { formatAuditLogDescription } from '@/features/settings/auditFormat';
 import {
   downloadFullBackupExcel,
   downloadFullBackupJson,
@@ -400,7 +401,7 @@ export function SecuritySettingsPage() {
   const auditQuery = useQuery({
     queryKey: ['audit-log-recent'],
     enabled: isOwner && activeTab === 'security',
-    queryFn: () => fetchRecentAuditLogs(20),
+    queryFn: () => fetchAuditLogsWithActors(30),
   });
 
   const rulesQuery = useQuery({
@@ -655,24 +656,39 @@ export function SecuritySettingsPage() {
                       <Skeleton className="h-12 w-full" />
                       <Skeleton className="h-12 w-full" />
                     </div>
-                  ) : (auditQuery.data ?? []).length === 0 ? (
+                  ) : (auditQuery.data?.logs ?? []).length === 0 ? (
                     <p className="text-muted-foreground text-sm">{t('security.auditEmpty')}</p>
                   ) : (
                     <ul className="divide-border divide-y">
-                      {(auditQuery.data ?? []).map((entry) => (
-                        <li
-                          key={entry.id}
-                          className="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <div className="flex items-center gap-2">
-                            <Badge variant="outline">{entry.action}</Badge>
-                            <span className="font-mono text-xs">{entry.table_name}</span>
-                          </div>
-                          <span className="text-muted-foreground text-xs">
-                            {formatDhakaDateTime(entry.created_at, locale)}
-                          </span>
-                        </li>
-                      ))}
+                      {(auditQuery.data?.logs ?? []).map((entry) => {
+                        const actors = auditQuery.data?.actors ?? new Map();
+                        const actorInfo = entry.actor_id ? actors.get(entry.actor_id) : undefined;
+                        return (
+                          <li
+                            key={entry.id}
+                            className="flex flex-col gap-1.5 py-3 text-sm sm:flex-row sm:items-start sm:justify-between"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <p className="leading-snug font-medium break-words">
+                                {formatAuditLogDescription(entry, actors, t)}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {actorInfo ? (
+                                  <Badge variant="secondary">
+                                    {actorInfo.full_name} (@{actorInfo.username})
+                                  </Badge>
+                                ) : null}
+                                <Badge variant="outline" className="text-[11px]">
+                                  {t(`audit.action_${entry.action}`)}
+                                </Badge>
+                              </div>
+                            </div>
+                            <span className="text-muted-foreground shrink-0 text-xs">
+                              {formatDhakaDateTime(entry.created_at, locale)}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </CardContent>

@@ -28,6 +28,7 @@ interface SalesHistoryTabProps {
   products: PosProductOption[];
   isLoading: boolean;
   canManage: boolean;
+  isOwner: boolean;
   onViewReceipt: (sale: SaleWithDetails) => void;
   onChanged: () => Promise<void>;
 }
@@ -40,6 +41,7 @@ export function SalesHistoryTab({
   products,
   isLoading,
   canManage,
+  isOwner,
   onViewReceipt,
   onChanged,
 }: SalesHistoryTabProps) {
@@ -57,6 +59,7 @@ export function SalesHistoryTab({
   const [isExchangeMode, setIsExchangeMode] = React.useState(false);
   const [exchangeNewVariantId, setExchangeNewVariantId] = React.useState('');
   const [exchangeNewQty, setExchangeNewQty] = React.useState('1');
+  const [allowOverride, setAllowOverride] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
   const filtered = React.useMemo(() => {
@@ -80,6 +83,7 @@ export function SalesHistoryTab({
     setReturnReason('');
     setExchangeNewVariantId(products[0]?.variantId ?? '');
     setExchangeNewQty('1');
+    setAllowOverride(false);
   };
 
   const handleConfirmAction = async (e: React.FormEvent) => {
@@ -122,6 +126,7 @@ export function SalesHistoryTab({
           paymentMethod: refundMethod,
           restockCondition: restockCond,
           reason: returnReason.trim(),
+          allowNegativeOverride: isOwner && allowOverride,
           returnItems: [{ sale_item_id: returnItemId, quantity: qtyNum }],
           newItems: [{ variant_id: exchangeNewVariantId, quantity: newQtyNum }],
         });
@@ -144,6 +149,7 @@ export function SalesHistoryTab({
           refundMethod,
           restockCondition: restockCond,
           reason: returnReason.trim(),
+          allowNegativeOverride: isOwner && allowOverride,
           items: [{ sale_item_id: returnItemId, quantity: qtyNum }],
         });
         showToast({ title: t('sell.returnSuccess'), variant: 'success' });
@@ -377,6 +383,18 @@ export function SalesHistoryTab({
                 />
               </div>
             </div>
+
+            {isOwner && refundMethod !== 'credit' ? (
+              <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={allowOverride}
+                  onChange={(e) => setAllowOverride(e.target.checked)}
+                  className="size-4"
+                />
+                <span>{t('money.ownerNegativeOverride')}</span>
+              </label>
+            ) : null}
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setReturningSale(null)}>
