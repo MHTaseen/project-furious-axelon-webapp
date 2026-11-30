@@ -5,39 +5,37 @@
 
 ---
 
-## A. SQL Files to Run in Supabase SQL Editor (EXACT ORDER)
+## A. SQL Files to Run in Supabase SQL Editor — COMPLETED
 
-Open **Supabase Dashboard → SQL Editor → New query**, paste each file in the **exact order below**, click **Run**, and confirm **Success** before moving to the next one.
-
+> **STATUS: DONE (2026-11-30).** All migrations `0001`–`0012` are applied in Supabase, all automated SQL tests `01`–`10` pass, and **Supabase Security Advisor reports 0 errors**. Do NOT edit any applied migration (`0001`–`0012`).
+>
 > **Never run `supabase db push`** unless earlier SQL-Editor migrations are first marked with `supabase migration repair`.
 
-### Step 1 — Run Migrations (In Exact Order)
+### Step 1 — Migrations Applied (In Exact Order)
 
-1. `supabase/migrations/0005_stage3_purchases_and_stock.sql` — Duplicate product unique index, 12 Stage 3 tables, cross-shop composite FKs, supplier credit balances, authoritative DB-derived return costs, PO validation, RLS (cashiers blocked), and 8 atomic RPCs.
-2. `supabase/migrations/0006_stage4_selling_pos.sql` — Shared `customers`, `customer_shop_balances`, `offers`, `gift_vouchers`, `sales`, `sale_items`, restricted `sale_item_costs`, `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, loyalty settings, RLS (cashiers blocked from COGS and other staff's sales), and 5 atomic RPCs.
-3. `supabase/migrations/0007_stage5_customers_whatsapp.sql` — `customer_payments`, `loyalty_transactions`, `installment_plans`, `installments`, bilingual `whatsapp_templates`, RLS, and 4 atomic RPCs.
-4. `supabase/migrations/0008_stage6_money.sql` — `expense_categories`, `expenses`, `cash_accounts`, `cash_transactions` (append-only with auto-posting triggers from sales/payments/returns), `owner_withdrawals`, `daily_closings`, strict RLS (managers & cashiers blocked from cashbook/withdrawals), and 6 atomic RPCs.
-5. `supabase/migrations/0009_stage9_extras.sql` — `repair_jobs`, `repair_job_parts`, `warranty_claims`, single `anon`-callable `get_public_catalog` RPC (zero buying prices, zero exact stock counts, zero table grants to `anon`), and owner `aal2` Recycle Bin RPCs (`restore_supplier`, `restore_customer`, `permanently_delete_soft_deleted`).
+- [x] `supabase/migrations/0001_stage1_foundation.sql` through `0004_staff_delete_and_fixes.sql` (Stages 1–2)
+- [x] `supabase/migrations/0005_stage3_purchases_and_stock.sql` — Duplicate product unique index, 12 Stage 3 tables, `private.validate_business_date`, cross-shop composite FKs, supplier credit balances, authoritative DB-derived return costs, PO validation, RLS (cashiers blocked), and 8 atomic RPCs.
+- [x] `supabase/migrations/0006_stage4_selling_pos.sql` — Shared `customers`, `customer_shop_balances`, `offers`, `gift_vouchers`, `sales`, `sale_items`, restricted `sale_item_costs`, `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, loyalty settings, RLS, `offline_created_at` validation, `mark_sale_reviewed`, and atomic RPCs.
+- [x] `supabase/migrations/0007_stage5_customers_whatsapp.sql` — `customer_payments`, `loyalty_transactions`, `installment_plans`, `installments`, bilingual `whatsapp_templates`, RLS, and 4 atomic RPCs.
+- [x] `supabase/migrations/0008_stage6_money.sql` — `expense_categories`, `expenses`, `cash_accounts`, `cash_transactions` (auto-posting triggers including installments), `owner_withdrawals`, `daily_closings`, closed-day lock triggers (`enforce_day_not_closed`), strict RLS, and 6 atomic RPCs.
+- [x] `supabase/migrations/0009_stage9_extras.sql` — `repair_jobs`, `repair_job_parts`, `warranty_claims`, single `anon`-callable `get_public_catalog` RPC (zero buying prices, zero exact stock counts, zero table grants to `anon`), and owner `aal2` Recycle Bin RPCs.
+- [x] `supabase/migrations/0010_fix_create_sale_records.sql` — Fixed unassigned `offer`/`voucher` record access in `create_sale`.
+- [x] `supabase/migrations/0011_fix_close_daily_cash.sql` — Fixed `FOUND` check in `close_daily_cash`.
+- [x] `supabase/migrations/0012_fix_repair_warranty_doc_numbers.sql` — Fixed 3-argument `private.next_shop_doc_number` calls in `create_repair_job` and `create_warranty_claim`.
 
-_(Stages 7, 8, and 10 required no new database migrations.)_
+### Step 2 — Automated Security & Math Test Scripts (All Passed)
 
-### Step 2 — Run Automated Security & Math Test Scripts (Self-Cleaning, Roll Back Automatically)
+- [x] `supabase/tests/01_verify_rls.sql` — Global RLS, policy, table grant, `private` schema, PIN column, `anon` boundary, and `search_path` audit.
+- [x] `supabase/tests/02_test_owner_aal1.sql` through `05_test_staff_delete_security.sql` — Stages 1–2 tests.
+- [x] `supabase/tests/06_test_stage3_purchases_security.sql` — Stage 3 purchases, supplier credit, authoritative return costs, PO validation, backdating rules & cashier block.
+- [x] `supabase/tests/07_test_stage4_selling_security.sql` — Stage 4 POS pricing, role discount caps, COGS hiding, returns/exchanges, offline timestamp/`needs_review` & cashier isolation.
+- [x] `supabase/tests/08_test_stage5_customers_security.sql` — Stage 5 due collections, overpayment blocks, EMI schedules, date rules & cashier isolation.
+- [x] `supabase/tests/09_test_stage6_money_security.sql` — Stage 6 auto-cashbook, manager cashbook exclusion, withdrawals separate from profit, closed-day transaction lock & daily closing reopen.
+- [x] `supabase/tests/10_test_stage9_extras_security.sql` — Stage 9 repair part stock deduction, warranty permissions, `anon` public catalog isolation & AAL1 recycle-bin block.
 
-6. `supabase/tests/01_verify_rls.sql` — Global RLS, policy, table grant, `private` schema, PIN column, `anon` boundary, and `search_path` audit across all 9 migrations.
-7. `supabase/tests/06_test_stage3_purchases_security.sql` — Stage 3 purchases, supplier credit, authoritative return costs, PO validation & cashier block.
-8. `supabase/tests/07_test_stage4_selling_security.sql` — Stage 4 POS pricing, role discount caps, COGS hiding, returns/exchanges & cashier isolation.
-9. `supabase/tests/08_test_stage5_customers_security.sql` — Stage 5 due collections, overpayment blocks, EMI schedules & cashier credit-limit isolation.
-10. `supabase/tests/09_test_stage6_money_security.sql` — Stage 6 auto-cashbook, manager cashbook exclusion, withdrawals separate from profit & daily closing lock.
-11. `supabase/tests/10_test_stage9_extras_security.sql` — Stage 9 repair part stock deduction, warranty permissions, `anon` public catalog isolation & AAL1 recycle-bin block.
+### Step 3 — Supabase Security Advisor (Verified)
 
-### Step 3 — Check Supabase Security Advisor
-
-Open **Supabase Dashboard → Advisors → Security Advisor**:
-
-- **Expected result:** **0 errors** and **46 expected warnings**:
-  - 1 Pro-only `auth_leaked_password_protection` warning (accepted, see `D-006`).
-  - 45 `authenticated_security_definer_function_executable` warnings for the 45 intentional `public` RPCs across Stages 1–9 (including `public.mark_sale_reviewed`; all verified with `SET search_path = ''`, explicit least-privilege grants, and internal role/shop/`aal2` guards).
-  - **0** RLS errors, **0** exposed `anon` tables, **0** `PUBLIC` functions, **0** leaked `private` helpers.
+- [x] **0 errors** confirmed in Supabase Security Advisor (only expected warnings: 1 Pro-only `auth_leaked_password_protection` + intentional `public` RPCs).
 
 ---
 

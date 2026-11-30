@@ -281,6 +281,20 @@ This document records architectural, tooling, security, and implementation decis
   3. **Offline sync timestamp validation & mandatory review (`create_sale` + `mark_sale_reviewed` in `0006`):** `is_offline_sync = true` is accepted ONLY when `offline_created_at` is present, strictly earlier than server `now()`, and within the last 3 days. Such sales keep their original `Asia/Dhaka` date and are **always** flagged `needs_review = true`, surfaced on the Dashboard's owner/manager **Needs Review** card with one-tap `mark_sale_reviewed`.
 - **Reason:** Prevents staff backdating/future-dating, guarantees closed days remain immutable financial snapshots, and ensures offline-synced sales can never spoof timestamps or escape owner/manager review. Updated Security Advisor expected count after `0009`: **0 errors, 46 expected warnings** (1 Pro-only leaked password + 45 intentional `public` RPCs including `public.mark_sale_reviewed`).
 
+---
+
+## Live SQL Apply Fixes & Mandatory SQL Execution Testing Rule (`0010`–`0012`)
+
+### D-031: Live Migration Fixes (`0010`–`0012`) & Mandatory Real Execution Testing for All Future SQL Functions
+
+- **Context:** While applying `0005`–`0009` and executing all SQL tests (`01`–`10`) against live PostgreSQL in Supabase, three runtime PL/pgSQL bugs and one `RAISE` placeholder bug were caught and fixed via new migrations (without editing already-applied migrations):
+  1. `0010_fix_create_sale_records.sql` (`9ffef0d`): `create_sale` previously read fields on unassigned `v_offer` / `v_voucher` `RECORD` variables when no offer/voucher matched, causing every sale without an offer or voucher to fail. Fixed by tracking explicit IDs/flags instead of reading unassigned `RECORD` fields.
+  2. `0011_fix_close_daily_cash.sql` (`442a735`): `close_daily_cash` checked `IF FOUND` after querying `cash_accounts` instead of after querying `daily_closings`, so new daily closings were never inserted. Fixed with an explicit `v_existing_id` check.
+  3. `0012_fix_repair_warranty_doc_numbers.sql` (`84d2133`): `create_repair_job` and `create_warranty_claim` called `private.next_shop_doc_number` with 2 arguments instead of 3 (`shop_id, doc_type, prefix`). Fixed to use the 3-argument signature.
+  4. Also fixed the `RAISE` placeholder count in `0006_stage4_selling_pos.sql` (`f1c1303`) and test script variable/return types in `07` (`4892e59`) and `10` (`2f3cc4b`).
+- **Status:** Migrations `0001`–`0012` are all applied in Supabase, all SQL security tests `01`–`10` pass, and Supabase Security Advisor reports **0 errors**.
+- **Rule for ALL future work:** **Every new or modified SQL function MUST be validated by actually executing it in a live/local test before it is considered done** — static SQL review alone is not sufficient.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.
