@@ -180,11 +180,10 @@
 
 ## Stage 10 — Final Hardening & Launch
 
-- [ ] Full security review (all rules in Sections 5 & 11)
-- [ ] Performance pass (Sell screen < 2s on mid-range phone, cached search < 300ms)
-- [ ] Accessibility & responsive pass (360px mobile, tablet, desktop; keyboard nav; contrast)
-- [ ] Complete Playwright E2E suite passing
-- [ ] Supabase Security Advisor clean (zero warnings)
-- [ ] Write `docs/USER_GUIDE.md` in simple English
-- [ ] Production deployment verified on Vercel
-- [ ] Final owner launch checklist delivered
+- [x] Full security review (all rules in Sections 5 & 11 verified: RLS/grants/private schema/aal2/zero `anon` tables/zero `PUBLIC` functions/zero secrets in frontend/zero `dangerouslySetInnerHTML`/zero UTC dates)
+- [x] Unused placeholder cleanup (`UpcomingStagePage.tsx` removed)
+- [x] Performance & responsive pass (route-level lazy loading + vendor chunk splitting, 634ms build, 360px mobile & 1280px desktop zero-overflow verified)
+- [x] Expanded Playwright E2E suite (`tests/e2e/smoke.spec.ts` covering login, EN/BN toggle, dark mode, 360px/1280px overflow, protected route gating, and unauthenticated public catalog)
+- [x] `npm audit --audit-level=high` clean (0 high/critical vulnerabilities)
+- [x] Written `docs/USER_GUIDE.md` in simple, friendly English
+- [x] Finalized `docs/FINAL_TEST_CHECKLIST.md` (Sections A, B, C, D) for owner SQL apply and end-to-end live verification

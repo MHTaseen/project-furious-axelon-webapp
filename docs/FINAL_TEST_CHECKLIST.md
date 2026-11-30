@@ -148,6 +148,13 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 
 **Cashier View:** 7. Sign in as a **Cashier** in the Bike Shop → can create Repair Jobs, add parts from stock, and log new Warranty Claims, but CANNOT change Warranty Claim resolution status; under **Settings & Security**, only the **Security & PIN** tab is visible (Shops, Rules, Recycle Bin, and Backup tabs are hidden).
 
+### Stage 10 — Final Launch & Security Smoke Check
+
+1. **Vercel Production Deploy:** Confirm the latest commit on `main` deployed cleanly on `https://furious-axelon.vercel.app` (green deployment in Vercel).
+2. **Mobile & Desktop Responsive Check:** Open `https://furious-axelon.vercel.app` on a mobile phone (360px–390px) and desktop → verify zero horizontal scroll, readable typography, bottom 5-tab bar on mobile, and clean dark/light mode in both English and বাংলা.
+3. **Security Headers Check:** Inspect network response headers on `https://furious-axelon.vercel.app` → confirm `Content-Security-Policy` (including `worker-src 'self'`), `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`.
+4. **User Guide:** Review `docs/USER_GUIDE.md` for daily store workflows and staff onboarding.
+
 ---
 
 ## D. Pending Verification Items from Earlier Stages

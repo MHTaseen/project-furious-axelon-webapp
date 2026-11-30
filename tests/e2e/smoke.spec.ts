@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Stage 1 smoke tests', () => {
-  test('renders private login screen, toggles EN/BN and dark mode with zero console errors', async ({
+test.describe('Furious Axelon E2E verification', () => {
+  test('renders private login screen, toggles EN/BN and dark mode with zero console errors or overflow', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -40,5 +40,32 @@ test.describe('Stage 1 smoke tests', () => {
     expect(hasOverflow).toBe(false);
 
     expect(consoleErrors).toEqual([]);
+  });
+
+  test('gates all protected app routes behind login when unauthenticated', async ({ page }) => {
+    for (const path of [
+      '/sell',
+      '/products',
+      '/purchases',
+      '/customers',
+      '/money',
+      '/reports',
+      '/repairs',
+      '/settings/staff',
+      '/settings/security',
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    }
+  });
+
+  test('renders public catalog route cleanly without requiring login', async ({ page }) => {
+    await page.goto('/catalog/nonexistent-shop-check');
+    await expect(page.getByRole('heading', { name: 'Catalog Not Available' })).toBeVisible();
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    );
+    expect(hasOverflow).toBe(false);
   });
 });
