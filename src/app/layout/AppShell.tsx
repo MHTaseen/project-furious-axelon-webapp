@@ -21,6 +21,7 @@ import {
   Wallet,
   Wifi,
   WifiOff,
+  Wrench,
 } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { NavLink, useLocation } from 'react-router-dom';
@@ -142,12 +143,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { t, i18n } = useTranslation();
   const { theme, toggleTheme } = useTheme();
   const { profile, isLocked, lockNow, signOut } = useAuth();
+  const { activeShop } = useShop();
   const location = useLocation();
   const { isOnline, pendingCount, syncing, syncNow } = useOfflineOutboxSync(Boolean(profile));
 
   const currentLang = i18n.language === 'bn' ? 'bn' : 'en';
   const isOwner = profile?.role === 'owner';
   const canManage = profile?.role === 'owner' || profile?.role === 'manager';
+  const showRepairsNav = activeShop?.shop_type === 'bike_parts';
   const isInternetOnlyRoute = INTERNET_ONLY_ROUTES.some((prefix) =>
     location.pathname.startsWith(prefix),
   );
@@ -227,6 +230,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Contact className="size-5 shrink-0" aria-hidden="true" />
               <span>{t('nav.customers')}</span>
             </NavLink>
+
+            {showRepairsNav ? (
+              <NavLink
+                to="/repairs"
+                className={({ isActive }) =>
+                  cn(
+                    'flex min-h-11 items-center gap-3 rounded-lg px-3.5 py-2.5 text-base font-medium transition-colors',
+                    isActive
+                      ? 'bg-accent text-foreground font-semibold'
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+                  )
+                }
+              >
+                <Wrench className="size-5 shrink-0" aria-hidden="true" />
+                <span>{t('repairs.title')}</span>
+              </NavLink>
+            ) : null}
 
             {canManage ? (
               <>

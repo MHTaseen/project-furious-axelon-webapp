@@ -11,42 +11,41 @@ Open **Supabase Dashboard → SQL Editor → New query**, paste each file in the
 
 > **Never run `supabase db push`** unless earlier SQL-Editor migrations are first marked with `supabase migration repair`.
 
-### Stage 3 — Purchases & Stock Control
+### Step 1 — Run Migrations (In Exact Order)
 
 1. `supabase/migrations/0005_stage3_purchases_and_stock.sql` — Duplicate product unique index, 12 Stage 3 tables, cross-shop composite FKs, supplier credit balances, authoritative DB-derived return costs, PO validation, RLS (cashiers blocked), and 8 atomic RPCs.
-2. `supabase/tests/01_verify_rls.sql` — Global RLS, policy, grant, `private` schema, and function `EXECUTE` verification.
-3. `supabase/tests/06_test_stage3_purchases_security.sql` — Self-cleaning Stage 3 security & math test (rolls back cleanly).
+2. `supabase/migrations/0006_stage4_selling_pos.sql` — Shared `customers`, `customer_shop_balances`, `offers`, `gift_vouchers`, `sales`, `sale_items`, restricted `sale_item_costs`, `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, loyalty settings, RLS (cashiers blocked from COGS and other staff's sales), and 5 atomic RPCs.
+3. `supabase/migrations/0007_stage5_customers_whatsapp.sql` — `customer_payments`, `loyalty_transactions`, `installment_plans`, `installments`, bilingual `whatsapp_templates`, RLS, and 4 atomic RPCs.
+4. `supabase/migrations/0008_stage6_money.sql` — `expense_categories`, `expenses`, `cash_accounts`, `cash_transactions` (append-only with auto-posting triggers from sales/payments/returns), `owner_withdrawals`, `daily_closings`, strict RLS (managers & cashiers blocked from cashbook/withdrawals), and 6 atomic RPCs.
+5. `supabase/migrations/0009_stage9_extras.sql` — `repair_jobs`, `repair_job_parts`, `warranty_claims`, single `anon`-callable `get_public_catalog` RPC (zero buying prices, zero exact stock counts, zero table grants to `anon`), and owner `aal2` Recycle Bin RPCs (`restore_supplier`, `restore_customer`, `permanently_delete_soft_deleted`).
 
-### Stage 4 — Selling (POS)
+_(Stages 7, 8, and 10 required no new database migrations.)_
 
-4. `supabase/migrations/0006_stage4_selling_pos.sql` — Shared `customers`, `customer_shop_balances`, `offers`, `gift_vouchers`, `sales`, `sale_items`, restricted `sale_item_costs`, `sale_payments`, `held_bills`, `sale_returns`, `sale_return_items`, `exchanges`, `quotations`, `quotation_items`, loyalty settings, RLS (cashiers blocked from COGS and other staff's sales), and 5 atomic RPCs.
-5. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
-6. `supabase/tests/07_test_stage4_selling_security.sql` — Self-cleaning Stage 4 security & math test (rolls back cleanly).
+### Step 2 — Run Automated Security & Math Test Scripts (Self-Cleaning, Roll Back Automatically)
 
-### Stage 5 — Customers & WhatsApp
+6. `supabase/tests/01_verify_rls.sql` — Global RLS, policy, table grant, `private` schema, PIN column, `anon` boundary, and `search_path` audit across all 9 migrations.
+7. `supabase/tests/06_test_stage3_purchases_security.sql` — Stage 3 purchases, supplier credit, authoritative return costs, PO validation & cashier block.
+8. `supabase/tests/07_test_stage4_selling_security.sql` — Stage 4 POS pricing, role discount caps, COGS hiding, returns/exchanges & cashier isolation.
+9. `supabase/tests/08_test_stage5_customers_security.sql` — Stage 5 due collections, overpayment blocks, EMI schedules & cashier credit-limit isolation.
+10. `supabase/tests/09_test_stage6_money_security.sql` — Stage 6 auto-cashbook, manager cashbook exclusion, withdrawals separate from profit & daily closing lock.
+11. `supabase/tests/10_test_stage9_extras_security.sql` — Stage 9 repair part stock deduction, warranty permissions, `anon` public catalog isolation & AAL1 recycle-bin block.
 
-7. `supabase/migrations/0007_stage5_customers_whatsapp.sql` — `customer_payments`, `loyalty_transactions`, `installment_plans`, `installments`, bilingual `whatsapp_templates`, RLS, and 4 atomic RPCs.
-8. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
-9. `supabase/tests/08_test_stage5_customers_security.sql` — Self-cleaning Stage 5 security & math test (rolls back cleanly).
+### Step 3 — Check Supabase Security Advisor
 
-### Stage 6 — Money
+Open **Supabase Dashboard → Advisors → Security Advisor**:
 
-10. `supabase/migrations/0008_stage6_money.sql` — `expense_categories`, `expenses`, `cash_accounts`, `cash_transactions` (append-only with auto-posting triggers from sales/payments/returns), `owner_withdrawals`, `daily_closings`, strict RLS (managers & cashiers blocked from cashbook/withdrawals), and 6 atomic RPCs.
-11. `supabase/tests/01_verify_rls.sql` — Re-run global RLS & grant verification.
-12. `supabase/tests/09_test_stage6_money_security.sql` — Self-cleaning Stage 6 security & profit test (rolls back cleanly).
-
-_(Subsequent stages 0009–0010 will be appended here as each stage is completed.)_
+- **Expected result:** **0 errors** and **45 expected warnings**:
+  - 1 Pro-only `auth_leaked_password_protection` warning (accepted, see `D-006`).
+  - 44 `authenticated_security_definer_function_executable` warnings for the 44 intentional `public` RPCs across Stages 1–9 (all verified with `SET search_path = ''`, explicit least-privilege grants, and internal role/shop/`aal2` guards).
+  - **0** RLS errors, **0** exposed `anon` tables, **0** `PUBLIC` functions, **0** leaked `private` helpers.
 
 ---
 
 ## B. Edge Functions to Deploy (`--use-api`)
 
-Run from PowerShell inside `E:\Project Furious Axelon Webapp`:
+All 5 Edge Functions from Stages 1–2 (`create-staff`, `update-staff`, `deactivate-staff`, `reset-staff-password`, `delete-staff`) are **already deployed and tested**.
 
-- **Stage 3:** None needed (all Stage 3 business logic runs in PostgreSQL RPCs).
-- **Stage 4:** None needed (all Stage 4 POS logic runs in PostgreSQL RPCs).
-- **Stage 5:** None needed (all Stage 5 customer/EMI/template logic runs in PostgreSQL RPCs & RLS).
-- **Stage 6:** None needed (all Stage 6 money/cashbook/profit logic runs in PostgreSQL RPCs & triggers).
+- **Stages 3–10:** **No new Edge Functions to deploy!** All business logic, atomic stock/cash ledgers, public catalog boundary, and recycle bin controls run directly inside PostgreSQL RPCs & RLS for maximum reliability and zero extra latency.
 
 _(Any new Edge Functions added in later stages will be listed here with their exact `npx supabase functions deploy <name> --use-api` command.)_
 
@@ -135,6 +134,19 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 3. **Internet-Only Screen Notice:** While still offline, tap **Reports**, **Purchases**, or **Money** → confirms a friendly amber banner **"Needs internet connection. You can still make sales offline from the Sell screen."** appears.
 4. **Automatic Reconnect Sync:** Turn internet back ON → status switches to **Online**, queued sale syncs automatically via `create_sale` (`is_offline_sync = true`, idempotent via `client_uuid`), pending count drops to 0, and the sale appears in **Sales History** (flagged `Needs review` if stock went negative while offline).
 5. **Complete IndexedDB Wipe on Sign Out:** Open DevTools **Application → IndexedDB** → confirm `furious_axelon_offline_v1` exists while signed in. Click **Sign Out** → confirm `furious_axelon_offline_v1` is completely deleted!
+
+### Stage 9 — Extras (Bike Repairs, Warranty, Public Catalog, Recycle Bin, Backup & Settings)
+
+**Owner View (2FA / AAL2):**
+
+1. **Bike Shop Repairs & Parts Deduction:** Switch to **Bike Parts & Accessories** → open **Repairs & Warranty → Repair Jobs → New Repair Job**, enter customer, bike model, problem, labor ৳300 → click **Add Part from Stock**, pick a part (qty 1) → confirm stock drops by 1 in the product ledger (`repair_part`) and job total updates automatically. Advance status `Received → In Progress → Ready → Delivered` and click **Service Bill PDF** → downloads clean service bill.
+2. **Warranty Claims:** Switch to **Warranty Claims → New Warranty Claim**, select product, optional serial, defect → saves; update status through `Sent to Supplier → Replaced → Returned to Customer`.
+3. **Public Online Catalog:** Open **Settings & Security → Shops & Catalog**, toggle **Public Online Catalog ON** for a shop, click **Save**, click **Open** (or copy `/catalog/<slug>` into an **Incognito / logged-out browser window**) → confirms products show with BDT retail prices, `In Stock` / `Out of Stock` badges (NO buying prices, NO exact stock counts), category filter, search, and **Ask on WhatsApp** prefilled link. Turn **Public Online Catalog OFF** → Incognito window now shows **"Catalog Not Available"**.
+4. **Store Rules & Add Shop:** Open **Settings → Store Rules**, edit discount limits or alert thresholds and save. Open **Settings → Shops & Catalog → Add Shop** → test creating a 3rd shop (optional).
+5. **Recycle Bin:** Soft-delete a test product/supplier/customer → open **Settings → Recycle Bin** → confirm item appears, test **Restore** (reappears in app) and **Delete Forever** (with confirmation dialog).
+6. **Full Backup Download & Weekly Reminder:** Open **Settings → Backup** → click **Download Excel Backup (.xlsx)** and **Download JSON Backup (.json)** → downloads complete multi-sheet workbook / JSON with `Asia/Dhaka` date and clears the weekly backup reminder banner on **Home**.
+
+**Cashier View:** 7. Sign in as a **Cashier** in the Bike Shop → can create Repair Jobs, add parts from stock, and log new Warranty Claims, but CANNOT change Warranty Claim resolution status; under **Settings & Security**, only the **Security & PIN** tab is visible (Shops, Rules, Recycle Bin, and Backup tabs are hidden).
 
 ---
 

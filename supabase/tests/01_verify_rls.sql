@@ -75,7 +75,7 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Functions missing explicit search_path: %', v_mutable_search_path_funcs;
   END IF;
 
-  -- 5. Neither PUBLIC nor `anon` may execute ANY function in `public` or `private`
+  -- 5. PUBLIC may execute ZERO functions; `anon` may execute ONLY `public.get_public_catalog`
   SELECT string_agg(DISTINCT n.nspname || '.' || p.proname, ', ')
   INTO v_public_or_anon_funcs
   FROM pg_proc p
@@ -83,10 +83,16 @@ BEGIN
   CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS acl
   WHERE n.nspname IN ('public', 'private')
     AND acl.privilege_type = 'EXECUTE'
-    AND (acl.grantee = 0 OR acl.grantee = 'anon'::regrole);
+    AND (
+      acl.grantee = 0
+      OR (
+        acl.grantee = 'anon'::regrole
+        AND NOT (n.nspname = 'public' AND p.proname = 'get_public_catalog')
+      )
+    );
 
   IF v_public_or_anon_funcs IS NOT NULL THEN
-    RAISE EXCEPTION 'SECURITY FAILURE: Functions executable by PUBLIC or anon: %', v_public_or_anon_funcs;
+    RAISE EXCEPTION 'SECURITY FAILURE: Functions executable by PUBLIC or unexpectedly by anon: %', v_public_or_anon_funcs;
   END IF;
 
   -- 6. Internal RLS helper functions must live in `private`, never in `public`
@@ -250,6 +256,22 @@ BEGIN
       AND grantee IN ('PUBLIC', 'anon', 'authenticated')
   ) THEN
     RAISE EXCEPTION 'SECURITY FAILURE: Stage 6 money/cashbook table has direct write privilege granted';
+  END IF;
+
+  -- 16. Stage 9 repair & warranty tables must be SELECT-only for client roles
+  IF EXISTS (
+    SELECT 1
+    FROM information_schema.role_table_grants
+    WHERE table_schema = 'public'
+      AND table_name IN (
+        'repair_jobs',
+        'repair_job_parts',
+        'warranty_claims'
+      )
+      AND privilege_type IN ('INSERT', 'UPDATE', 'DELETE')
+      AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+  ) THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Stage 9 repair/warranty table has direct write privilege granted';
   END IF;
 
   RAISE NOTICE 'ALL RLS, POLICY, TABLE GRANT, PRIVATE SCHEMA, PIN COLUMN, FUNCTION EXECUTE, AND SEARCH_PATH CHECKS PASSED.';

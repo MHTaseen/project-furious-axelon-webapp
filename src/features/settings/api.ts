@@ -1,4 +1,10 @@
-import type { AuditLogRow, ProfileRow, ShopRow } from '@/lib/database.types';
+import type {
+  AppSettingsRow,
+  AuditLogRow,
+  Database,
+  ProfileRow,
+  ShopRow,
+} from '@/lib/database.types';
 import { getSupabaseClient } from '@/lib/supabase';
 
 export interface StaffMemberWithShops extends ProfileRow {
@@ -159,4 +165,153 @@ export async function fetchRecentAuditLogs(limit = 20): Promise<AuditLogRow[]> {
 
   if (error) throw error;
   return data ?? [];
+}
+
+export async function updateShopDetails(
+  shopId: string,
+  patch: Database['public']['Tables']['shops']['Update'],
+): Promise<ShopRow> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured');
+
+  const { data, error } = await supabase
+    .from('shops')
+    .update(patch)
+    .eq('id', shopId)
+    .select('*')
+    .single();
+
+  if (error || !data) throw error ?? new Error('Could not update shop settings');
+  return data as ShopRow;
+}
+
+export async function createNewShop(
+  payload: Database['public']['Tables']['shops']['Insert'],
+): Promise<ShopRow> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured');
+
+  const { data, error } = await supabase.from('shops').insert(payload).select('*').single();
+  if (error || !data) throw error ?? new Error('Could not create shop');
+  return data as ShopRow;
+}
+
+export async function fetchOwnerAppSettings(): Promise<AppSettingsRow | null> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+
+  const { data, error } = await supabase.from('app_settings').select('*').limit(1).maybeSingle();
+  if (error) throw error;
+  return (data as AppSettingsRow | null) ?? null;
+}
+
+export async function updateOwnerAppSettings(
+  settingsId: string,
+  patch: Database['public']['Tables']['app_settings']['Update'],
+): Promise<AppSettingsRow> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured');
+
+  const { data, error } = await supabase
+    .from('app_settings')
+    .update(patch)
+    .eq('id', settingsId)
+    .select('*')
+    .single();
+  if (error || !data) throw error ?? new Error('Could not update app settings');
+  return data as AppSettingsRow;
+}
+
+export interface RecycleBinEntry {
+  table: 'products' | 'suppliers' | 'customers' | 'shops';
+  id: string;
+  name: string;
+  deletedAt: string;
+}
+
+export async function fetchRecycleBinItems(): Promise<RecycleBinEntry[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+
+  const [prodRes, suppRes, custRes, shopRes] = await Promise.all([
+    supabase
+      .from('products')
+      .select('id, name, deleted_at')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('suppliers')
+      .select('id, name, deleted_at')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('customers')
+      .select('id, name, deleted_at')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false })
+      .limit(50),
+    supabase
+      .from('shops')
+      .select('id, name, deleted_at')
+      .not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false })
+      .limit(50),
+  ]);
+
+  const items: RecycleBinEntry[] = [];
+  for (const r of prodRes.data ?? []) {
+    if (r.deleted_at)
+      items.push({ table: 'products', id: r.id, name: r.name, deletedAt: r.deleted_at });
+  }
+  for (const r of suppRes.data ?? []) {
+    if (r.deleted_at)
+      items.push({ table: 'suppliers', id: r.id, name: r.name, deletedAt: r.deleted_at });
+  }
+  for (const r of custRes.data ?? []) {
+    if (r.deleted_at)
+      items.push({ table: 'customers', id: r.id, name: r.name, deletedAt: r.deleted_at });
+  }
+  for (const r of shopRes.data ?? []) {
+    if (r.deleted_at)
+      items.push({ table: 'shops', id: r.id, name: r.name, deletedAt: r.deleted_at });
+  }
+  return items.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+}
+
+export async function restoreRecycleBinItem(
+  table: RecycleBinEntry['table'],
+  id: string,
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured');
+
+  if (table === 'products') {
+    const { error } = await supabase.rpc('restore_product', { p_product_id: id });
+    if (error) throw error;
+  } else if (table === 'suppliers') {
+    const { error } = await supabase.rpc('restore_supplier', { p_supplier_id: id });
+    if (error) throw error;
+  } else if (table === 'customers') {
+    const { error } = await supabase.rpc('restore_customer', { p_customer_id: id });
+    if (error) throw error;
+  } else {
+    const { error } = await supabase.rpc('restore_shop', { p_shop_id: id });
+    if (error) throw error;
+  }
+}
+
+export async function permanentlyDeleteRecycleBinItem(
+  table: 'products' | 'suppliers' | 'customers',
+  id: string,
+): Promise<void> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured');
+
+  const { error } = await supabase.rpc('permanently_delete_soft_deleted', {
+    p_table: table,
+    p_record_id: id,
+  });
+  if (error) throw error;
 }

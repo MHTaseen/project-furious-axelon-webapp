@@ -166,14 +166,15 @@
 
 ## Stage 9 — Extras
 
-- [ ] Bike shop repair/service jobs (parts from stock + labor, status workflow, unified bill)
-- [ ] Bike shop warranty claims (linked to sale/serial, status workflow)
-- [ ] Public online catalog (`/catalog/:slug`) served via restricted view/Edge Function (toggleable per shop, "Ask on WhatsApp")
-- [ ] Full Bangla (`bn.json`) translation review across all screens
-- [ ] Recycle bin screen (owner only: restore or permanently delete with confirmation)
-- [ ] Owner full backup download (Excel/JSON) + weekly dashboard reminder
-- [ ] Settings completion (all items in Section 7.14)
-- [ ] Stage 9 verification & security checks
+- [x] Database migration & security test (`0009_stage9_extras.sql`, `10_test_stage9_extras_security.sql`, updated `01_verify_rls.sql`)
+- [x] Bike shop repair/service jobs (parts deducted from stock via `'repair_part'` ledger + labor, status workflow, printable Service Bill PDF — `RepairsPage.tsx`)
+- [x] Bike shop warranty claims (linked to product/serial, status workflow — `RepairsPage.tsx`)
+- [x] Public online catalog (`/catalog/:slug` via single safe `anon`-callable `get_public_catalog` RPC, toggleable per shop, "Ask on WhatsApp", zero cost/exact stock exposed — `PublicCatalogPage.tsx`)
+- [x] Full Bangla (`bn.json`) translation review & automated 100% EN/BN key parity test (`src/locales/i18n.test.ts`)
+- [x] Recycle bin screen (owner only: restore products/suppliers/customers/shops or permanently delete with confirmation)
+- [x] Owner full backup download (Excel `.xlsx` & JSON `.json`) + weekly dashboard reminder banner on `HomePage.tsx`
+- [x] Settings completion (Shops & Catalog editor + Add Shop, Store Rules, Security & PIN, Audit Log, Recycle Bin, Backup)
+- [x] Stage 9 automated verification (lint, typecheck, unit tests, build) — live DB apply listed in `docs/FINAL_TEST_CHECKLIST.md`
 
 ---
 

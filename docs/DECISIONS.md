@@ -256,6 +256,19 @@ This document records architectural, tooling, security, and implementation decis
   - Created `src/lib/offlineSync.ts` with a module-level concurrency mutex (`globalSyncInFlight`) that automatically replays queued sales via `createSaleRpc({ ..., isOfflineSync: true })` on reconnect (leveraging `client_uuid` idempotency and server-side `needs_review` negative-stock flagging) and supports manual Sync Now / Discard.
   - Wired `void wipeOfflineDatabase()` inside `AuthProvider.resetAuthState()` so Sign Out, Sign Out All Devices, 12-hour session expiration, and deactivated account detection always wipe IndexedDB completely. No new database migration was needed for Stage 8.
 
+---
+
+## Stage 9 — Extras
+
+### D-029: Stage 9 Public Online Catalog (`anon` Single-RPC Boundary), Bike Repairs, Warranty & Recycle Bin
+
+- **Context:** Sections 5.3 rule 7, 7.9, 7.10, 7.13, 7.14, and 11.2 rule 5 require a toggleable public catalog accessible without login while keeping every business table 100% locked against `anon`, plus bike repair jobs deducting parts from stock, warranty claims, owner recycle bin, and full owner backup.
+- **Decision:**
+  - Created `0009_stage9_extras.sql` with `repair_jobs`, `repair_job_parts`, `warranty_claims` (all `SELECT`-only for `authenticated`, composite cross-shop FKs, audit/created_by/soft-delete triggers) and 9 intentional `public` `SECURITY DEFINER` RPCs (`create_repair_job`, `add_repair_job_part`, `update_repair_job`, `create_warranty_claim`, `update_warranty_claim`, `get_public_catalog`, `restore_supplier`, `restore_customer`, `permanently_delete_soft_deleted`).
+  - Granted `USAGE ON SCHEMA public TO anon` and `EXECUTE` to `anon` on **ONLY** `public.get_public_catalog(text)` (NEVER `PUBLIC`, and still **ZERO** table privileges for `anon`!). `get_public_catalog` returns strictly public showcase fields (`name`, `description`, `photo_url`, `retail_price`, `in_stock` boolean) only when `shops.catalog_enabled = true`, exposing ZERO buying/cost prices, ZERO exact stock quantities, and ZERO customer/sale/staff data.
+  - Updated `01_verify_rls.sql` to enforce that `anon` can execute ONLY `public.get_public_catalog`, `PUBLIC` executes ZERO functions, and `anon` has ZERO table grants.
+  - Expected Supabase Security Advisor warnings after `0009`: **0 errors, 45 expected warnings** (1 Pro-only leaked password + 44 intentional `public` RPCs across Stages 1–9).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

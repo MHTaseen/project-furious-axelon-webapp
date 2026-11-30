@@ -1,16 +1,29 @@
-import { ChevronRight, Contact, Lock, LogOut, Shield, Truck, Users, Wallet } from 'lucide-react';
+import {
+  ChevronRight,
+  Contact,
+  Lock,
+  LogOut,
+  Shield,
+  Truck,
+  Users,
+  Wallet,
+  Wrench,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { useShop } from '@/features/shops/ShopProvider';
 
 export function MorePage() {
   const { t } = useTranslation();
   const { profile, lockNow, signOut } = useAuth();
+  const { activeShop } = useShop();
   const isOwner = profile?.role === 'owner';
   const canManage = profile?.role === 'owner' || profile?.role === 'manager';
+  const showRepairs = activeShop?.shop_type === 'bike_parts';
 
   return (
     <div className="space-y-6">
@@ -36,6 +49,22 @@ export function MorePage() {
             </div>
             <ChevronRight className="text-muted-foreground size-5" aria-hidden="true" />
           </Link>
+
+          {showRepairs ? (
+            <Link
+              to="/repairs"
+              className="hover:bg-accent flex min-h-14 items-center justify-between gap-3 rounded-lg px-4 py-3 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                <Wrench className="text-primary size-5" aria-hidden="true" />
+                <div>
+                  <p className="font-medium">{t('repairs.title')}</p>
+                  <p className="text-muted-foreground text-xs">{t('repairs.menuSubtitle')}</p>
+                </div>
+              </div>
+              <ChevronRight className="text-muted-foreground size-5" aria-hidden="true" />
+            </Link>
+          ) : null}
 
           {canManage ? (
             <>

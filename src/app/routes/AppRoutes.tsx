@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '@/app/layout/AppShell';
 import { HomePage } from '@/app/routes/HomePage';
 import { MorePage } from '@/app/routes/MorePage';
@@ -57,6 +57,18 @@ const StaffManagementPage = React.lazy(() =>
   })),
 );
 
+const RepairsPage = React.lazy(() =>
+  import('@/features/repairs/RepairsPage').then((m) => ({
+    default: m.RepairsPage,
+  })),
+);
+
+const PublicCatalogPage = React.lazy(() =>
+  import('@/features/catalog/PublicCatalogPage').then((m) => ({
+    default: m.PublicCatalogPage,
+  })),
+);
+
 function LoadingScreen() {
   return (
     <div className="bg-background flex min-h-dvh items-center justify-center p-6">
@@ -71,6 +83,19 @@ function LoadingScreen() {
 
 export function AppRoutes() {
   const { loading, session, profile, needsMfaSetup, needsMfaVerify } = useAuth();
+  const location = useLocation();
+
+  // Public Online Catalog (/catalog/:slug) is accessible without logging in
+  if (location.pathname.startsWith('/catalog/')) {
+    return (
+      <React.Suspense fallback={<LoadingScreen />}>
+        <Routes>
+          <Route path="/catalog/:slug" element={<PublicCatalogPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </React.Suspense>
+    );
+  }
 
   if (loading) {
     return <LoadingScreen />;
@@ -102,6 +127,7 @@ export function AppRoutes() {
           <Route path="/sell" element={<SellPage />} />
           <Route path="/products" element={<ProductsPage />} />
           <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/repairs" element={<RepairsPage />} />
           <Route
             path="/purchases"
             element={canManage ? <PurchasesPage /> : <Navigate to="/" replace />}

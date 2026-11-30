@@ -882,6 +882,69 @@ export type ProfitSummaryRow = {
   owner_withdrawals: number | null;
 };
 
+export type RepairJobStatus = 'received' | 'in_progress' | 'ready' | 'delivered';
+
+export type RepairJobRow = {
+  id: string;
+  shop_id: string;
+  job_number: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string | null;
+  bike_model: string;
+  registration_no: string;
+  problem: string;
+  mechanic_name: string;
+  labor_charge: number;
+  parts_total: number;
+  total_amount: number;
+  status: RepairJobStatus;
+  linked_sale_id: string | null;
+  note: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
+export type RepairJobPartRow = {
+  id: string;
+  shop_id: string;
+  repair_job_id: string;
+  variant_id: string;
+  item_name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+  created_at: string;
+  created_by: string | null;
+};
+
+export type WarrantyClaimStatus =
+  'received' | 'sent_to_supplier' | 'replaced' | 'repaired' | 'rejected' | 'returned_to_customer';
+
+export type WarrantyClaimRow = {
+  id: string;
+  shop_id: string;
+  claim_number: string;
+  sale_id: string | null;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string | null;
+  variant_id: string;
+  item_name: string;
+  serial_number: string;
+  issue: string;
+  status: WarrantyClaimStatus;
+  resolution_note: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -1843,6 +1906,54 @@ export type Database = {
         };
         Relationships: [];
       };
+      repair_jobs: {
+        Row: RepairJobRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          job_number: string;
+          problem: string;
+          created_by?: string | null;
+        };
+        Update: {
+          status?: RepairJobStatus;
+        };
+        Relationships: [];
+      };
+      repair_job_parts: {
+        Row: RepairJobPartRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          repair_job_id: string;
+          variant_id: string;
+          item_name: string;
+          quantity: number;
+          unit_price: number;
+          line_total: number;
+          created_by?: string | null;
+        };
+        Update: {
+          quantity?: number;
+        };
+        Relationships: [];
+      };
+      warranty_claims: {
+        Row: WarrantyClaimRow;
+        Insert: {
+          id?: string;
+          shop_id: string;
+          claim_number: string;
+          variant_id: string;
+          item_name: string;
+          issue: string;
+          created_by?: string | null;
+        };
+        Update: {
+          status?: WarrantyClaimStatus;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -2072,6 +2183,57 @@ export type Database = {
           p_end_date?: string | null;
         };
         Returns: ProfitSummaryRow[];
+      };
+      create_repair_job: {
+        Args: { p_payload: Json };
+        Returns: Json;
+      };
+      add_repair_job_part: {
+        Args: {
+          p_shop_id: string;
+          p_job_id: string;
+          p_variant_id: string;
+          p_quantity: number;
+        };
+        Returns: Json;
+      };
+      update_repair_job: {
+        Args: {
+          p_job_id: string;
+          p_status: string;
+          p_labor_charge?: number | null;
+          p_mechanic_name?: string | null;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      create_warranty_claim: {
+        Args: { p_payload: Json };
+        Returns: Json;
+      };
+      update_warranty_claim: {
+        Args: {
+          p_claim_id: string;
+          p_status: string;
+          p_resolution_note?: string;
+        };
+        Returns: undefined;
+      };
+      get_public_catalog: {
+        Args: { p_shop_slug: string };
+        Returns: Json;
+      };
+      restore_supplier: {
+        Args: { p_supplier_id: string };
+        Returns: undefined;
+      };
+      restore_customer: {
+        Args: { p_customer_id: string };
+        Returns: undefined;
+      };
+      permanently_delete_soft_deleted: {
+        Args: { p_table: string; p_record_id: string };
+        Returns: undefined;
       };
     };
     Enums: {

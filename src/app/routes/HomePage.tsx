@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Cake,
   CalendarClock,
+  DatabaseBackup,
   Package,
   ShoppingBag,
   TrendingUp,
@@ -26,6 +27,7 @@ import {
 } from '@/features/products/api';
 import { buildVariantPickerOptions, fetchExpiringBatches } from '@/features/purchases/api';
 import { fetchCustomersWithDues, fetchSalesWithDetails } from '@/features/sell/api';
+import { isBackupOverdue } from '@/features/settings/backup';
 import { useShop } from '@/features/shops/ShopProvider';
 import { formatBDT, formatDhakaDateTime, getDhakaISODate } from '@/lib/format';
 
@@ -39,6 +41,7 @@ export function HomePage() {
   const canManage = profile?.role === 'owner' || profile?.role === 'manager';
   const shopId = activeShop?.id ?? null;
   const [todayIso] = React.useState(() => getDhakaISODate());
+  const [backupReminderDue] = React.useState(() => isBackupOverdue(Date.now()));
 
   const summaryQuery = useQuery({
     queryKey: ['shop-stock-summary', shopId],
@@ -133,6 +136,19 @@ export function HomePage() {
           </Link>
         </Button>
       </section>
+
+      {/* Weekly Owner Backup Reminder */}
+      {isOwner && backupReminderDue ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <div className="flex items-center gap-2.5">
+            <DatabaseBackup className="size-4 shrink-0 text-amber-600" aria-hidden="true" />
+            <span>{t('settings.weeklyBackupReminder')}</span>
+          </div>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/settings/security">{t('settings.openBackup')}</Link>
+          </Button>
+        </div>
+      ) : null}
 
       {/* Owner Daily Summary Banner */}
       {isOwner && profitTodayQuery.data ? (
