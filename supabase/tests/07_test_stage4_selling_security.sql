@@ -41,6 +41,7 @@ DECLARE
   v_sale_id uuid;
   v_sale_item_id uuid;
   v_ex_res jsonb;
+  v_sale_res jsonb;
   v_stock numeric;
   v_bal numeric;
   v_vouch_rem numeric;
