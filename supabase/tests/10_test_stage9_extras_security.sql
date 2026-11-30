@@ -46,14 +46,14 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner_id, 'role', 'authenticated', 'aal', 'aal2')::text, true);
   SET LOCAL ROLE authenticated;
 
-  SELECT (public.save_product_with_variants(jsonb_build_object(
+  SELECT public.save_product_with_variants(jsonb_build_object(
     'shop_id', v_bike_shop_id,
     'name', 'Stage9 Brake Pad',
     'product_type', 'standard',
     'variants', jsonb_build_array(
       jsonb_build_object('variant_name', 'Default', 'retail_price', 550, 'wholesale_price', 450, 'buying_price', 300, 'opening_stock', 5)
     )
-  ))->>'product_id')::uuid INTO v_product_id;
+  )) INTO v_product_id;
 
   SELECT id INTO v_variant_id FROM public.product_variants WHERE product_id = v_product_id LIMIT 1;
 
