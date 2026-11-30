@@ -174,7 +174,7 @@ export function CatalogSettingsDialog({
 
         <div className="flex flex-wrap gap-2">
           {(
-            ['categories', 'brands', 'units', ...(isOwner ? ['customFields'] : [])] as TabKey[]
+            ['categories', 'brands', ...(isOwner ? ['units', 'customFields'] : [])] as TabKey[]
           ).map((key) => (
             <Button
               key={key}
@@ -265,7 +265,7 @@ export function CatalogSettingsDialog({
           </div>
         ) : null}
 
-        {tab === 'units' ? (
+        {tab === 'units' && isOwner ? (
           <div className="space-y-4">
             <form onSubmit={(e) => void handleAddUnit(e)} className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">

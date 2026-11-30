@@ -76,3 +76,39 @@ export async function uploadProductPhoto(shopId: string, file: File): Promise<st
   const { data } = supabase.storage.from('product-photos').getPublicUrl(storagePath);
   return data.publicUrl;
 }
+
+/**
+ * Validates, compresses, and uploads a shop logo image to Supabase Storage under
+ * `product-photos/<shopId>/logo-<uuid>.webp`.
+ */
+export async function uploadShopLogo(shopId: string, file: File): Promise<string> {
+  if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    throw new Error('Only JPG, PNG, and WebP images are allowed.');
+  }
+
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const compressed = await compressImageInBrowser(file);
+  if (compressed.size > MAX_FILE_BYTES) {
+    throw new Error(
+      'Image is still larger than 2 MB after compression. Please pick a smaller photo.',
+    );
+  }
+
+  const storagePath = `${shopId}/logo-${crypto.randomUUID()}.webp`;
+  const { error } = await supabase.storage.from('product-photos').upload(storagePath, compressed, {
+    contentType: 'image/webp',
+    cacheControl: '31536000',
+    upsert: false,
+  });
+
+  if (error) {
+    throw new Error('Could not upload shop logo. Only the owner with 2FA can update shop logos.');
+  }
+
+  const { data } = supabase.storage.from('product-photos').getPublicUrl(storagePath);
+  return data.publicUrl;
+}

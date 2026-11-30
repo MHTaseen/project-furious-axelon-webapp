@@ -5,7 +5,9 @@ import {
   Copy,
   DatabaseBackup,
   ExternalLink,
+  ImagePlus,
   KeyRound,
+  ListChecks,
   Lock,
   LogOut,
   Plus,
@@ -14,6 +16,7 @@ import {
   Sliders,
   Store,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +37,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { appPinSchema, type AppPinFormValues } from '@/features/auth/schemas';
+import { uploadShopLogo } from '@/features/products/imageUpload';
 import {
   createNewShop,
   fetchAuditLogsWithActors,
@@ -46,7 +50,8 @@ import {
   updateShopDetails,
   type RecycleBinEntry,
 } from '@/features/settings/api';
-import { formatAuditLogDescription } from '@/features/settings/auditFormat';
+import { formatAuditLogDescription, prepareAuditLogEntries } from '@/features/settings/auditFormat';
+import { ListsAndTemplatesTab } from '@/features/settings/components/ListsAndTemplatesTab';
 import {
   downloadFullBackupExcel,
   downloadFullBackupJson,
@@ -59,7 +64,7 @@ import { formatDhakaDateTime, normalizeBDPhone } from '@/lib/format';
 
 const ACCENT_PRESETS = ['#2563eb', '#7c3aed', '#0d9488', '#d97706', '#dc2626', '#059669'];
 
-type SettingsTab = 'security' | 'shops' | 'rules' | 'recycle' | 'backup';
+type SettingsTab = 'security' | 'shops' | 'lists' | 'rules' | 'recycle' | 'backup';
 
 function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promise<void> }) {
   const { t } = useTranslation();
@@ -68,16 +73,48 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
   const [name, setName] = React.useState(shop.name);
   const [address, setAddress] = React.useState(shop.address);
   const [phone, setPhone] = React.useState(shop.phone ?? '');
+  const [invoicePrefix, setInvoicePrefix] = React.useState(shop.invoice_prefix);
   const [vat, setVat] = React.useState(String(shop.default_vat_percent));
   const [footer, setFooter] = React.useState(shop.receipt_footer);
+  const [logoUrl, setLogoUrl] = React.useState<string | null>(shop.logo_url);
   const [accent, setAccent] = React.useState(shop.accent_color);
   const [catalogEnabled, setCatalogEnabled] = React.useState(shop.catalog_enabled);
+  const [uploadingLogo, setUploadingLogo] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
   const catalogUrl = `${window.location.origin}/catalog/${shop.slug}`;
 
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLogo(true);
+    try {
+      const url = await uploadShopLogo(shop.id, file);
+      setLogoUrl(url);
+      showToast({ title: t('settings.logoUploaded'), variant: 'success' });
+    } catch (err) {
+      showToast({
+        title: t('common.errorTitle'),
+        description: err instanceof Error ? err.message : mapDatabaseError(err, t),
+        variant: 'error',
+      });
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanedPrefix = invoicePrefix.trim().toUpperCase();
+    if (!/^[A-Z0-9-]{2,10}$/.test(cleanedPrefix)) {
+      showToast({
+        title: t('common.errorTitle'),
+        description: t('errors.invalidInvoicePrefix'),
+        variant: 'error',
+      });
+      return;
+    }
     setSaving(true);
     try {
       const normalizedPhone = phone.trim() ? normalizeBDPhone(phone.trim()) : null;
@@ -85,8 +122,10 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
         name: name.trim(),
         address: address.trim(),
         phone: normalizedPhone,
+        invoice_prefix: cleanedPrefix,
         default_vat_percent: Math.min(100, Math.max(0, Number(vat) || 0)),
         receipt_footer: footer.trim(),
+        logo_url: logoUrl,
         accent_color: accent,
         catalog_enabled: catalogEnabled,
       });
@@ -116,14 +155,22 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
     <Card>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <span
-              className="size-4 rounded-full"
-              style={{ backgroundColor: accent }}
-              aria-hidden="true"
-            />
-            <CardTitle className="text-base">{shop.name}</CardTitle>
-            <Badge variant="outline">{shop.invoice_prefix}</Badge>
+          <div className="flex min-w-0 items-center gap-2.5">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={shop.name}
+                className="size-8 shrink-0 rounded-md border object-cover"
+              />
+            ) : (
+              <span
+                className="size-4 shrink-0 rounded-full"
+                style={{ backgroundColor: accent }}
+                aria-hidden="true"
+              />
+            )}
+            <CardTitle className="text-base break-words">{shop.name}</CardTitle>
+            <Badge variant="outline">{invoicePrefix || shop.invoice_prefix}</Badge>
           </div>
           <Badge variant={catalogEnabled ? 'success' : 'secondary'}>
             {catalogEnabled ? t('settings.catalogOn') : t('settings.catalogOff')}
@@ -138,7 +185,7 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
               <Input required value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('customers.phone')}</Label>
+              <Label>{t('settings.shopPhoneWhatsapp')}</Label>
               <Input
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -146,25 +193,75 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
               />
             </div>
             <div className="space-y-1.5">
-              <Label>{t('customers.address')}</Label>
+              <Label>{t('settings.shopAddress')}</Label>
               <Input value={address} onChange={(e) => setAddress(e.target.value)} />
             </div>
-            <div className="space-y-1.5">
-              <Label>{t('settings.defaultVatPercent')}</Label>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                step="0.01"
-                value={vat}
-                onChange={(e) => setVat(e.target.value)}
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t('settings.invoicePrefix')}</Label>
+                <Input
+                  required
+                  maxLength={10}
+                  value={invoicePrefix}
+                  onChange={(e) => setInvoicePrefix(e.target.value.toUpperCase())}
+                  placeholder="BK-"
+                  className="font-mono uppercase"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t('settings.defaultVatPercent')}</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  value={vat}
+                  onChange={(e) => setVat(e.target.value)}
+                />
+              </div>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <Label>{t('settings.receiptFooter')}</Label>
             <Input value={footer} onChange={(e) => setFooter(e.target.value)} />
+          </div>
+
+          {/* Shop Logo */}
+          <div className="space-y-1.5">
+            <Label>{t('settings.shopLogo')}</Label>
+            <div className="flex flex-wrap items-center gap-3">
+              {logoUrl ? (
+                <div className="relative size-16 overflow-hidden rounded-lg border">
+                  <img src={logoUrl} alt={name} className="size-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setLogoUrl(null)}
+                    className="absolute top-0.5 right-0.5 flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white"
+                    aria-label={t('settings.removeLogo')}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              ) : null}
+              <label className="border-input bg-card hover:bg-accent inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors">
+                <ImagePlus className="size-4" aria-hidden="true" />
+                <span>
+                  {uploadingLogo
+                    ? t('common.saving')
+                    : logoUrl
+                      ? t('settings.changeLogo')
+                      : t('settings.uploadLogo')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="sr-only"
+                  disabled={uploadingLogo}
+                  onChange={(e) => void handleLogoUpload(e)}
+                />
+              </label>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -186,6 +283,19 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
                   aria-label={`${shop.name} ${color}`}
                 />
               ))}
+              <label
+                className="border-input bg-background flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs"
+                title={t('settings.customAccentColor')}
+              >
+                <input
+                  type="color"
+                  value={accent}
+                  onChange={(e) => setAccent(e.target.value)}
+                  className="size-5 cursor-pointer border-0 bg-transparent p-0"
+                  aria-label={t('settings.customAccentColor')}
+                />
+                <span className="font-mono text-[11px]">{accent}</span>
+              </label>
             </div>
 
             <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
@@ -201,8 +311,8 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
 
           {catalogEnabled ? (
             <div className="bg-muted/50 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
-              <span className="truncate font-mono">{catalogUrl}</span>
-              <div className="flex gap-1.5">
+              <span className="min-w-0 truncate font-mono">{catalogUrl}</span>
+              <div className="flex flex-wrap gap-1.5">
                 <Button
                   type="button"
                   size="sm"
@@ -223,7 +333,7 @@ function ShopEditorCard({ shop, onSaved }: { shop: ShopRow; onSaved: () => Promi
           ) : null}
 
           <div className="flex justify-end">
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || uploadingLogo}>
               {saving ? t('common.saving') : t('common.save')}
             </Button>
           </div>
@@ -365,7 +475,7 @@ export function SecuritySettingsPage() {
   const { t, i18n } = useTranslation();
   const { showToast } = useToast();
   const { profile, hasPin, lockNow, refreshAuth, signOutAllDevices } = useAuth();
-  const { shops, refetchShops } = useShop();
+  const { shops, activeShop, refetchShops } = useShop();
   const queryClient = useQueryClient();
 
   const isOwner = profile?.role === 'owner';
@@ -401,7 +511,7 @@ export function SecuritySettingsPage() {
   const auditQuery = useQuery({
     queryKey: ['audit-log-recent'],
     enabled: isOwner && activeTab === 'security',
-    queryFn: () => fetchAuditLogsWithActors(30),
+    queryFn: () => fetchAuditLogsWithActors(60),
   });
 
   const rulesQuery = useQuery({
@@ -536,6 +646,7 @@ export function SecuritySettingsPage() {
     ? [
         { id: 'security', labelKey: 'settings.tabSecurity', icon: KeyRound },
         { id: 'shops', labelKey: 'settings.tabShops', icon: Store },
+        { id: 'lists', labelKey: 'settings.tabLists', icon: ListChecks },
         { id: 'rules', labelKey: 'settings.tabRules', icon: Sliders },
         { id: 'recycle', labelKey: 'settings.tabRecycle', icon: RotateCcw },
         { id: 'backup', labelKey: 'settings.tabBackup', icon: DatabaseBackup },
@@ -660,7 +771,7 @@ export function SecuritySettingsPage() {
                     <p className="text-muted-foreground text-sm">{t('security.auditEmpty')}</p>
                   ) : (
                     <ul className="divide-border divide-y">
-                      {(auditQuery.data?.logs ?? []).map((entry) => {
+                      {prepareAuditLogEntries(auditQuery.data?.logs ?? []).map((entry) => {
                         const actors = auditQuery.data?.actors ?? new Map();
                         const actorInfo = entry.actor_id ? actors.get(entry.actor_id) : undefined;
                         return (
@@ -670,7 +781,10 @@ export function SecuritySettingsPage() {
                           >
                             <div className="min-w-0 space-y-1">
                               <p className="leading-snug font-medium break-words">
-                                {formatAuditLogDescription(entry, actors, t)}
+                                {formatAuditLogDescription(entry, actors, t, {
+                                  variants: auditQuery.data?.variants,
+                                  movements: auditQuery.data?.movements,
+                                })}
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 {actorInfo ? (
@@ -707,9 +821,17 @@ export function SecuritySettingsPage() {
             </Button>
           </div>
           {shops.map((shop) => (
-            <ShopEditorCard key={shop.id} shop={shop} onSaved={refetchShops} />
+            <ShopEditorCard
+              key={`${shop.id}-${shop.updated_at}`}
+              shop={shop}
+              onSaved={refetchShops}
+            />
           ))}
         </div>
+      ) : null}
+
+      {activeTab === 'lists' && isOwner ? (
+        <ListsAndTemplatesTab shops={shops} defaultShopId={activeShop?.id ?? null} />
       ) : null}
 
       {activeTab === 'rules' && isOwner ? (

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { formatAuditLogDescription, type AuditActorInfo } from '@/features/settings/auditFormat';
+import {
+  formatAuditLogDescription,
+  prepareAuditLogEntries,
+  type AuditActorInfo,
+} from '@/features/settings/auditFormat';
 import type { AuditLogRow } from '@/lib/database.types';
 import i18n from '@/lib/i18n';
 
@@ -52,6 +56,66 @@ describe('formatAuditLogDescription', () => {
     await i18n.changeLanguage('bn');
     expect(formatAuditLogDescription(retEntry, actors, i18n.t)).toContain('Store Owner');
     expect(formatAuditLogDescription(retEntry, actors, i18n.t)).toContain('SR-BK-0001');
+    await i18n.changeLanguage('en');
+  });
+
+  it('hides intermediate zero-amount sale_returns INSERT when followed by real UPDATE', () => {
+    const updateRow = makeEntry({
+      id: 'row-2',
+      table_name: 'sale_returns',
+      record_id: 'ret-1',
+      action: 'UPDATE',
+      old_data: { return_number: 'SR-BK-0001', refund_amount: 0 },
+      new_data: { return_number: 'SR-BK-0001', refund_amount: 400 },
+      created_at: '2026-12-01T10:00:01Z',
+    });
+    const insertZeroRow = makeEntry({
+      id: 'row-1',
+      table_name: 'sale_returns',
+      record_id: 'ret-1',
+      action: 'INSERT',
+      new_data: { return_number: 'SR-BK-0001', refund_amount: 0 },
+      created_at: '2026-12-01T10:00:00Z',
+    });
+
+    const cleaned = prepareAuditLogEntries([updateRow, insertZeroRow]);
+    expect(cleaned).toHaveLength(1);
+    expect(cleaned[0]?.id).toBe('row-2');
+  });
+
+  it('describes product variant stock changes with product name, delta, and movement reason', async () => {
+    const stockEntry = makeEntry({
+      table_name: 'product_variants',
+      record_id: 'var-1',
+      action: 'UPDATE',
+      old_data: { variant_name: 'Default', stock_qty: 10 },
+      new_data: { variant_name: 'Default', stock_qty: 11 },
+      created_at: '2026-12-01T10:00:01Z',
+    });
+
+    const context = {
+      variants: new Map([['var-1', { product_name: 'Brake Pad', variant_name: 'Default' }]]),
+      movements: [
+        {
+          variant_id: 'var-1',
+          movement_type: 'sale_return' as const,
+          qty_change: 1,
+          qty_after: 11,
+          note: 'SR-BK-0001',
+          created_at: '2026-12-01T10:00:01Z',
+        },
+      ],
+    };
+
+    await i18n.changeLanguage('en');
+    expect(formatAuditLogDescription(stockEntry, actors, i18n.t, context)).toBe(
+      'Store Owner: Brake Pad stock +1 (sale return)',
+    );
+
+    await i18n.changeLanguage('bn');
+    expect(formatAuditLogDescription(stockEntry, actors, i18n.t, context)).toContain('Brake Pad');
+    expect(formatAuditLogDescription(stockEntry, actors, i18n.t, context)).toContain('+1');
+    expect(formatAuditLogDescription(stockEntry, actors, i18n.t, context)).toContain('বিক্রয় ফেরত');
     await i18n.changeLanguage('en');
   });
 });

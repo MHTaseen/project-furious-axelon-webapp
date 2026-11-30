@@ -7,19 +7,21 @@
 
 ## A. SQL Files to Run in Supabase SQL Editor
 
-> **STATUS (`0001`–`0012`): DONE (2026-11-30).** Migrations `0001`–`0012` and tests `01`–`10` are already applied and passing. Do NOT edit or re-run `0001`–`0012`.
+> **STATUS (`0001`–`0014`): DONE.** Migrations `0001`–`0014` and tests `01`–`11` are already applied and passing. Do NOT edit or re-run `0001`–`0014`.
 >
-> **PENDING (Round 3):** Run the 3 files below in exact order in Supabase SQL Editor, then check **Security Advisor** (expected: **0 errors**, 47 expected warnings).
+> **PENDING (Owner Settings — Lists & Templates):** Run the 3 files below in exact order in Supabase SQL Editor, then check **Security Advisor** (expected: **0 errors**, 49 expected warnings).
 >
 > **Never run `supabase db push`** unless earlier SQL-Editor migrations are first marked with `supabase migration repair`.
 
-### Pending Round 3 SQL (Run In Exact Order)
+### Pending SQL (Run In Exact Order)
 
-- [ ] **1.** `supabase/migrations/0013_round3_fixes.sql` — One-time cashbook opening balances (`set_account_opening_balance`), no-negative-account enforcement + logged owner `aal2` override across all outflow RPCs, FIFO invoice allocation in `collect_customer_payment`, and one-time historical invoice due reconciliation (fixes `INV-BK-0002` Rahim etc.).
-- [ ] **2.** `supabase/tests/01_verify_rls.sql` — Re-verify global RLS, grants, `private` schema, `anon` boundary, and `search_path` after `0013`.
-- [ ] **3.** `supabase/tests/11_test_round3_fixes.sql` — Executes every new & modified function in `0013` in an isolated rolled-back shop (opening balance, negative guard across expense/withdrawal/transfer/purchase/supplier payment/sale return/sale exchange, logged owner override, manager override block, FIFO multi-invoice allocation).
+- [ ] **1.** `supabase/migrations/0015_owner_lists_and_templates.sql` — Locks `units`, `custom_field_definitions`, `expense_categories`, and `whatsapp_templates` mutations to owner (`aal2`) only; adds `is_active` & owner insert to `whatsapp_templates`; adds `delete_owner_list_item` (with in-use delete protection) and `get_owner_list_usage_counts`.
+- [ ] **2.** `supabase/tests/01_verify_rls.sql` — Re-verify global RLS, grants, `private` schema, `anon` boundary, and `search_path` after `0015`.
+- [ ] **3.** `supabase/tests/12_test_owner_lists_templates.sql` — Executes `delete_owner_list_item` (all 4 kinds, both used & unused) and `get_owner_list_usage_counts`, and verifies Owner AAL1, Manager, and Cashier are all blocked from modifying owner lists & templates.
 
-### Step 1 — Previously Applied Migrations (`0001`–`0012`)
+### Step 1 — Previously Applied Migrations (`0001`–`0014`)
+
+- [x] `supabase/migrations/0013_round3_fixes.sql` & `0014_fix_negative_cash_guard.sql` + `supabase/tests/11_test_round3_fixes.sql` — Applied & verified.
 
 - [x] `supabase/migrations/0001_stage1_foundation.sql` through `0004_staff_delete_and_fixes.sql` (Stages 1–2)
 - [x] `supabase/migrations/0005_stage3_purchases_and_stock.sql` — Duplicate product unique index, 12 Stage 3 tables, `private.validate_business_date`, cross-shop composite FKs, supplier credit balances, authoritative DB-derived return costs, PO validation, RLS (cashiers blocked), and 8 atomic RPCs.

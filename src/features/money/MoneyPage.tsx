@@ -123,6 +123,10 @@ export function MoneyPage() {
   });
 
   const categories = catsQuery.data ?? [];
+  const activeCategories = React.useMemo(
+    () => (catsQuery.data ?? []).filter((c) => c.is_active),
+    [catsQuery.data],
+  );
   const accounts = accountsQuery.data ?? [];
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
   const accMap = new Map(accounts.map((a) => [a.id, a.name]));
@@ -136,7 +140,10 @@ export function MoneyPage() {
     return set;
   }, [cashTxQuery.data]);
 
-  const effectiveCatId = expCatId || categories[0]?.id || '';
+  const effectiveCatId =
+    expCatId && activeCategories.some((c) => c.id === expCatId)
+      ? expCatId
+      : (activeCategories[0]?.id ?? '');
   const effectiveFromAcc = fromAccId || accounts[0]?.id || '';
   const effectiveToAcc = toAccId || accounts[1]?.id || '';
 
@@ -443,7 +450,7 @@ export function MoneyPage() {
                       value={effectiveCatId}
                       onChange={(e) => setExpCatId(e.target.value)}
                     >
-                      {categories.map((c) => (
+                      {activeCategories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
                         </option>
@@ -501,22 +508,26 @@ export function MoneyPage() {
                   </label>
                 ) : null}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 gap-2 sm:flex-initial">
-                    <Input
-                      placeholder={t('money.newCategoryPlaceholder')}
-                      value={newCatName}
-                      onChange={(e) => setNewCatName(e.target.value)}
-                      className="min-w-0 flex-1 sm:w-48"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleAddCategory()}
-                    >
-                      <Plus className="size-4" />
-                    </Button>
-                  </div>
+                  {isOwner ? (
+                    <div className="flex min-w-0 flex-1 gap-2 sm:flex-initial">
+                      <Input
+                        placeholder={t('money.newCategoryPlaceholder')}
+                        value={newCatName}
+                        onChange={(e) => setNewCatName(e.target.value)}
+                        className="min-w-0 flex-1 sm:w-48"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleAddCategory()}
+                      >
+                        <Plus className="size-4" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <span />
+                  )}
                   <Button type="submit" disabled={busy}>
                     {t('money.saveExpense')}
                   </Button>
@@ -739,7 +750,10 @@ export function MoneyPage() {
                 <CardContent className="flex flex-wrap items-center justify-between gap-2 p-3.5 text-sm">
                   <div className="min-w-0">
                     <p className="font-medium break-words">
-                      {accMap.get(tx.account_id) ?? '—'} · {tx.tx_type}
+                      {accMap.get(tx.account_id) ?? '—'} ·{' '}
+                      {t(`money.txType_${tx.tx_type}`, {
+                        defaultValue: tx.tx_type.replace(/_/g, ' '),
+                      })}
                     </p>
                     <p className="text-muted-foreground text-xs break-words">
                       {formatDhakaDate(`${tx.tx_date}T00:00:00+06:00`, locale)}

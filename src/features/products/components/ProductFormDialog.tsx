@@ -184,9 +184,31 @@ export function ProductFormDialog({
   const [bulkWholesale, setBulkWholesale] = React.useState('');
   const [customFieldError, setCustomFieldError] = React.useState<string | null>(null);
 
+  const activeUnits = React.useMemo(
+    () => meta.units.filter((u) => u.is_active || u.id === editingProduct?.unit_id),
+    [meta.units, editingProduct?.unit_id],
+  );
+
+  const visibleCustomFields = React.useMemo(() => {
+    const existingObj =
+      editingProduct?.custom_fields &&
+      typeof editingProduct.custom_fields === 'object' &&
+      !Array.isArray(editingProduct.custom_fields)
+        ? (editingProduct.custom_fields as Record<string, unknown>)
+        : {};
+    return meta.customFields.filter((cf) => {
+      if (cf.is_active) return true;
+      const savedVal = existingObj[cf.field_key];
+      return savedVal !== undefined && savedVal !== null && String(savedVal).trim() !== '';
+    });
+  }, [meta.customFields, editingProduct]);
+
   const form = useForm<ProductFormInput, unknown, ProductFormValues>({
     resolver: zodResolver(productFormSchema),
-    defaultValues: buildInitialValues(editingProduct, meta.units),
+    defaultValues: buildInitialValues(
+      editingProduct,
+      meta.units.filter((u) => u.is_active),
+    ),
   });
 
   const variantArray = useFieldArray({ control: form.control, name: 'variants' });
@@ -367,9 +389,9 @@ export function ProductFormDialog({
       return;
     }
 
-    // Check required custom fields
-    for (const cf of meta.customFields) {
-      if (cf.is_required) {
+    // Check required active custom fields
+    for (const cf of visibleCustomFields) {
+      if (cf.is_active && cf.is_required) {
         const val = values.custom_fields[cf.field_key];
         if (val === undefined || val === null || String(val).trim() === '') {
           setCustomFieldError(t('products.customFieldRequiredError', { label: cf.label }));
@@ -547,9 +569,10 @@ export function ProductFormDialog({
                   }
                 >
                   <option value="">—</option>
-                  {meta.units.map((u) => (
+                  {activeUnits.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name} ({u.short_name})
+                      {!u.is_active ? ` — ${t('lists.inactiveBadge')}` : ''}
                     </option>
                   ))}
                 </select>
@@ -589,17 +612,18 @@ export function ProductFormDialog({
             ) : null}
 
             {/* Shop Custom Fields (works identically in Add AND Edit) */}
-            {meta.customFields.length > 0 ? (
+            {visibleCustomFields.length > 0 ? (
               <div className="space-y-2">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {meta.customFields.map((cf) => {
+                  {visibleCustomFields.map((cf) => {
                     const val = customFieldsWatch[cf.field_key] ?? '';
                     const opts = parseDropdownOptions(cf.options);
                     return (
                       <div key={cf.id} className="space-y-1.5">
                         <Label htmlFor={`cf-${cf.field_key}`}>
                           {cf.label}
-                          {cf.is_required ? ' *' : ''}
+                          {cf.is_active && cf.is_required ? ' *' : ''}
+                          {!cf.is_active ? ` (${t('lists.inactiveBadge')})` : ''}
                         </Label>
                         {cf.field_type === 'dropdown' ? (
                           <select

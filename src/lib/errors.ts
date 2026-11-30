@@ -227,6 +227,32 @@ export function mapDatabaseError(
     return t('errors.openingBalanceAlreadySet');
   }
 
+  const usedByProductsMatch = raw.match(/Used by (\d+) products?\./i);
+  if (usedByProductsMatch) {
+    return t('errors.itemUsedByProducts', { count: Number(usedByProductsMatch[1] ?? 0) });
+  }
+
+  const usedByExpensesMatch = raw.match(/Used by (\d+) expenses?\./i);
+  if (usedByExpensesMatch) {
+    return t('errors.itemUsedByExpenses', { count: Number(usedByExpensesMatch[1] ?? 0) });
+  }
+
+  if (/Used by built-in WhatsApp buttons/i.test(raw)) {
+    return t('errors.templateBuiltInCannotDelete');
+  }
+
+  if (/whatsapp_templates_template_key_key/i.test(raw)) {
+    return t('errors.duplicateTemplateKey');
+  }
+
+  if (/shops_invoice_prefix_key/i.test(raw)) {
+    return t('errors.duplicateInvoicePrefix');
+  }
+
+  if (/shops_invoice_prefix_format/i.test(raw)) {
+    return t('errors.invalidInvoicePrefix');
+  }
+
   if (/Choose two different accounts to transfer between/i.test(raw)) {
     return t('errors.transferSameAccount');
   }

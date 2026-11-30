@@ -766,7 +766,7 @@ export type InstallmentRow = {
   created_by: string | null;
 };
 
-export type WhatsappTemplateKey =
+export type BuiltinWhatsappTemplateKey =
   | 'invoice'
   | 'due_reminder'
   | 'installment_reminder'
@@ -776,12 +776,15 @@ export type WhatsappTemplateKey =
   | 'purchase_order'
   | 'customer_statement';
 
+export type WhatsappTemplateKey = BuiltinWhatsappTemplateKey | (string & {});
+
 export type WhatsappTemplateRow = {
   id: string;
   template_key: WhatsappTemplateKey;
   title: string;
   body_en: string;
   body_bn: string;
+  is_active: boolean;
   created_at: string;
   updated_at: string;
   created_by: string | null;
@@ -1811,11 +1814,14 @@ export type Database = {
           title: string;
           body_en: string;
           body_bn: string;
+          is_active?: boolean;
+          created_by?: string | null;
         };
         Update: {
           title?: string;
           body_en?: string;
           body_bn?: string;
+          is_active?: boolean;
           updated_at?: string;
         };
         Relationships: [];
@@ -2251,6 +2257,17 @@ export type Database = {
       permanently_delete_soft_deleted: {
         Args: { p_table: string; p_record_id: string };
         Returns: undefined;
+      };
+      delete_owner_list_item: {
+        Args: {
+          p_kind: 'unit' | 'custom_field' | 'expense_category' | 'whatsapp_template';
+          p_id: string;
+        };
+        Returns: undefined;
+      };
+      get_owner_list_usage_counts: {
+        Args: { p_shop_id: string };
+        Returns: Json;
       };
     };
     Enums: {

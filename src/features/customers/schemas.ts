@@ -153,7 +153,12 @@ export function renderWhatsAppTemplate(
   vars: Record<string, string>,
   fallback: string,
 ): string {
-  const base = template ? (locale === 'bn' ? template.body_bn : template.body_en) : fallback;
+  const base =
+    template && template.is_active !== false
+      ? locale === 'bn'
+        ? template.body_bn
+        : template.body_en
+      : fallback;
   return base.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? '');
 }
 

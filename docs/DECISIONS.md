@@ -311,6 +311,21 @@ This document records architectural, tooling, security, and implementation decis
   - Added automated source-scanning i18n test (`src/locales/i18n.test.ts`) failing if any `t('...')` key in `src/` is missing from `en.json` or `bn.json`, and automated Playwright responsive overflow tests (`tests/e2e/smoke.spec.ts`) checking `320px`, `360px`, `390px`, `412px`, `768px`, and `1280px` in both English and বাংলা.
   - Expected Supabase Security Advisor count after `0013`: **0 errors, 47 expected warnings** (1 Pro-only leaked password + 46 intentional `public` RPCs including `public.set_account_opening_balance`).
 
+---
+
+## Owner Settings Hub — Lists & Templates (`0014`–`0015`)
+
+### D-033: Owner-Only Lists & Templates Hub, Safe In-Use Delete Guard, Full Shop Editing & Polish
+
+- **Context:** Following `0014_fix_negative_cash_guard.sql` (NULL-safe `COALESCE` fix on `apply_cash_transaction_ledger`), the owner requested a dedicated **Lists & Templates** settings hub (owner `aal2` only) for Units, Custom Fields, Expense Categories, and WhatsApp Templates with in-use delete protection + Deactivate fallback, full shop editing (including invoice prefix & logo upload), plain-language cashbook `tx_type` labels, and polished Audit Log (deduplicated intermediate `sale_returns` rows + clear stock change descriptions).
+- **Decision:**
+  - Created `supabase/migrations/0015_owner_lists_and_templates.sql` (never editing applied `0001`–`0014`) and `supabase/tests/12_test_owner_lists_templates.sql`:
+    1. Restricted INSERT/UPDATE RLS policies on `units` and `expense_categories` to `private.is_owner_aal2()` ONLY (matching `custom_field_definitions` and `whatsapp_templates`, so managers and cashiers cannot modify any of these lists).
+    2. Added `is_active` and flexible `template_key` format + owner `INSERT` policy/grant to `whatsapp_templates`.
+    3. Added two owner-only (`aal2`) `SECURITY DEFINER SET search_path = ''` RPCs: `public.delete_owner_list_item(p_kind, p_id)` (blocks deletion with exact in-use counts or built-in template notice; permanently deletes unused items) and `public.get_owner_list_usage_counts(p_shop_id)` (returns live per-item usage counts).
+  - Deactivated units, custom fields, expense categories, and WhatsApp templates are hidden from new entries while historical records remain intact and editable.
+  - Expected Supabase Security Advisor count after `0015`: **0 errors, 49 expected warnings** (1 Pro-only leaked password + 48 intentional `public` RPCs).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

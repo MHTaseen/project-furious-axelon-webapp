@@ -1,11 +1,17 @@
 import type { TFunction } from 'i18next';
-import type { AuditLogRow } from '@/lib/database.types';
+import type { AuditStockMovementInfo, AuditVariantInfo } from '@/features/settings/api';
+import type { AuditLogRow, StockMovementType } from '@/lib/database.types';
 import { formatBDT, formatQty } from '@/lib/format';
 
 export interface AuditActorInfo {
   full_name: string;
   username: string;
   role: string;
+}
+
+export interface AuditFormatContext {
+  variants?: Map<string, AuditVariantInfo>;
+  movements?: AuditStockMovementInfo[];
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -32,10 +38,82 @@ function num(rec: JsonRecord, key: string): number {
   return 0;
 }
 
+/**
+ * Hides intermediate zero-amount `sale_returns` INSERT rows when a matching
+ * `sale_returns` UPDATE row with the real `refund_amount > 0` exists for the
+ * same `record_id` (since `return_sale` inserts the header at ৳0.00 before
+ * computing return lines and updating `refund_amount`).
+ */
+export function prepareAuditLogEntries(logs: AuditLogRow[]): AuditLogRow[] {
+  const finalizedSaleReturnIds = new Set<string>();
+  for (const row of logs) {
+    if (row.table_name === 'sale_returns' && row.action === 'UPDATE' && row.record_id) {
+      const next = asRecord(row.new_data);
+      if (num(next, 'refund_amount') > 0) {
+        finalizedSaleReturnIds.add(row.record_id);
+      }
+    }
+  }
+
+  return logs.filter((row) => {
+    if (
+      row.table_name === 'sale_returns' &&
+      row.action === 'INSERT' &&
+      row.record_id &&
+      finalizedSaleReturnIds.has(row.record_id)
+    ) {
+      const next = asRecord(row.new_data);
+      if (num(next, 'refund_amount') === 0) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+function formatVariantLabel(
+  variantId: string | null,
+  data: JsonRecord,
+  variants?: Map<string, AuditVariantInfo>,
+): string {
+  const info = variantId ? variants?.get(variantId) : undefined;
+  const prodName = info?.product_name?.trim() || '';
+  const varName = info?.variant_name?.trim() || str(data, 'variant_name');
+  if (prodName) {
+    return varName && varName.toLowerCase() !== 'default' ? `${prodName} (${varName})` : prodName;
+  }
+  return varName && varName.toLowerCase() !== 'default' ? varName : 'Item';
+}
+
+function findMatchingStockMovement(
+  variantId: string | null,
+  delta: number,
+  newStock: number,
+  createdAt: string,
+  movements?: AuditStockMovementInfo[],
+): StockMovementType | null {
+  if (!variantId || !movements || movements.length === 0) return null;
+  const targetMs = Date.parse(createdAt);
+  let best: { type: StockMovementType; diffMs: number } | null = null;
+  for (const mv of movements) {
+    if (mv.variant_id !== variantId) continue;
+    if (Math.abs(mv.qty_change - delta) > 0.0005) continue;
+    if (Math.abs(mv.qty_after - newStock) > 0.0005) continue;
+    const mvMs = Date.parse(mv.created_at);
+    const diffMs =
+      Number.isFinite(targetMs) && Number.isFinite(mvMs) ? Math.abs(mvMs - targetMs) : 0;
+    if (diffMs <= 15_000 && (!best || diffMs < best.diffMs)) {
+      best = { type: mv.movement_type, diffMs };
+    }
+  }
+  return best?.type ?? null;
+}
+
 export function formatAuditLogDescription(
   entry: AuditLogRow,
   actors: Map<string, AuditActorInfo>,
   t: TFunction,
+  context?: AuditFormatContext,
 ): string {
   const actorInfo = entry.actor_id ? actors.get(entry.actor_id) : undefined;
   const actor = actorInfo ? actorInfo.full_name : t('audit.systemActor');
@@ -273,6 +351,75 @@ export function formatAuditLogDescription(
 
   if (entry.table_name === 'app_settings') {
     return t('audit.settingsUpdated', { actor });
+  }
+
+  // Product variants (stock changes & price/variant edits)
+  if (entry.table_name === 'product_variants') {
+    const item = formatVariantLabel(entry.record_id, data, context?.variants);
+    if (entry.action === 'UPDATE') {
+      const oldQty = num(prev, 'stock_qty');
+      const newQty = num(next, 'stock_qty');
+      const delta = Math.round((newQty - oldQty) * 1000) / 1000;
+      if (Math.abs(delta) > 0.0001) {
+        const signed = `${delta > 0 ? '+' : '-'}${formatQty(Math.abs(delta))}`;
+        const mvType = findMatchingStockMovement(
+          entry.record_id,
+          delta,
+          newQty,
+          entry.created_at,
+          context?.movements,
+        );
+        if (mvType) {
+          return t('audit.stockChangedWithReason', {
+            actor,
+            item,
+            delta: signed,
+            reason: t(`audit.moveReason_${mvType}`),
+          });
+        }
+        return t('audit.stockChanged', { actor, item, delta: signed });
+      }
+      if (
+        num(prev, 'retail_price') !== num(next, 'retail_price') ||
+        num(prev, 'wholesale_price') !== num(next, 'wholesale_price')
+      ) {
+        return t('audit.variantPriceUpdated', { actor, item });
+      }
+      return t('audit.variantUpdated', { actor, item });
+    }
+    if (entry.action === 'INSERT') {
+      return t('audit.variantCreated', { actor, item });
+    }
+    return t('audit.variantDeleted', { actor, item });
+  }
+
+  // Owner Lists & Templates (Units, Custom Fields, Expense Categories, WhatsApp Templates)
+  if (entry.table_name === 'units') {
+    const name = str(data, 'name');
+    if (entry.action === 'INSERT') return t('audit.unitCreated', { actor, name });
+    if (entry.action === 'DELETE') return t('audit.unitDeleted', { actor, name });
+    return t('audit.unitUpdated', { actor, name });
+  }
+
+  if (entry.table_name === 'custom_field_definitions') {
+    const name = str(data, 'label');
+    if (entry.action === 'INSERT') return t('audit.customFieldCreated', { actor, name });
+    if (entry.action === 'DELETE') return t('audit.customFieldDeleted', { actor, name });
+    return t('audit.customFieldUpdated', { actor, name });
+  }
+
+  if (entry.table_name === 'expense_categories') {
+    const name = str(data, 'name');
+    if (entry.action === 'INSERT') return t('audit.expenseCategoryCreated', { actor, name });
+    if (entry.action === 'DELETE') return t('audit.expenseCategoryDeleted', { actor, name });
+    return t('audit.expenseCategoryUpdated', { actor, name });
+  }
+
+  if (entry.table_name === 'whatsapp_templates') {
+    const name = str(data, 'title') || str(data, 'template_key');
+    if (entry.action === 'INSERT') return t('audit.templateCreated', { actor, name });
+    if (entry.action === 'DELETE') return t('audit.templateDeleted', { actor, name });
+    return t('audit.templateUpdated', { actor, name });
   }
 
   // Friendly fallback (never raw uppercase table name alone)
