@@ -11,6 +11,7 @@ import {
   Menu,
   Moon,
   Package,
+  RefreshCw,
   Shield,
   ShoppingBag,
   Store,
@@ -18,9 +19,11 @@ import {
   Truck,
   Users,
   Wallet,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/app/providers/ThemeProvider';
 import { Badge } from '@/components/ui/badge';
@@ -28,7 +31,16 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { LockScreen } from '@/features/auth/components/LockScreen';
 import { useShop } from '@/features/shops/ShopProvider';
+import { useOfflineOutboxSync } from '@/lib/offlineSync';
 import { cn } from '@/lib/utils';
+
+const INTERNET_ONLY_ROUTES = [
+  '/reports',
+  '/purchases',
+  '/money',
+  '/settings/staff',
+  '/settings/security',
+];
 
 interface NavItem {
   to: string;
@@ -130,10 +142,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { t, i18n } = useTranslation();
   const { theme, toggleTheme } = useTheme();
   const { profile, isLocked, lockNow, signOut } = useAuth();
+  const location = useLocation();
+  const { isOnline, pendingCount, syncing, syncNow } = useOfflineOutboxSync(Boolean(profile));
 
   const currentLang = i18n.language === 'bn' ? 'bn' : 'en';
   const isOwner = profile?.role === 'owner';
   const canManage = profile?.role === 'owner' || profile?.role === 'manager';
+  const isInternetOnlyRoute = INTERNET_ONLY_ROUTES.some((prefix) =>
+    location.pathname.startsWith(prefix),
+  );
 
   const handleToggleLanguage = () => {
     void i18n.changeLanguage(currentLang === 'en' ? 'bn' : 'en');
@@ -279,6 +296,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
 
           <div className="border-border mt-auto space-y-3 border-t pt-4">
+            <div className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs">
+              <span className="flex items-center gap-1.5 font-medium">
+                {isOnline ? (
+                  <Wifi className="size-3.5 text-emerald-600" aria-hidden="true" />
+                ) : (
+                  <WifiOff className="size-3.5 text-amber-600" aria-hidden="true" />
+                )}
+                <span>{isOnline ? t('offline.online') : t('offline.offline')}</span>
+              </span>
+              {pendingCount > 0 ? (
+                <button
+                  type="button"
+                  disabled={!isOnline || syncing}
+                  onClick={() => void syncNow(true)}
+                  className="inline-flex items-center gap-1 font-semibold text-amber-600 hover:underline disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={cn('size-3', syncing && 'animate-spin')}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {syncing
+                      ? t('offline.syncing')
+                      : t('offline.pendingCount', { count: pendingCount })}
+                  </span>
+                </button>
+              ) : null}
+            </div>
+
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{profile?.full_name}</p>
@@ -349,6 +395,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ShopSwitcher />
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              {!isOnline || pendingCount > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    'gap-1 text-xs',
+                    !isOnline
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+                  )}
+                >
+                  {!isOnline ? (
+                    <WifiOff className="size-3" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw
+                      className={cn('size-3', syncing && 'animate-spin')}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>
+                    {pendingCount > 0
+                      ? t('offline.pendingShort', { count: pendingCount })
+                      : t('offline.offline')}
+                  </span>
+                </Badge>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -388,6 +459,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           id="main-content"
           className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-10"
         >
+          {!isOnline && isInternetOnlyRoute ? (
+            <div
+              role="status"
+              className="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
+            >
+              <WifiOff className="size-4 shrink-0" aria-hidden="true" />
+              <span>{t('offline.needsInternetBanner')}</span>
+            </div>
+          ) : null}
           {children}
         </main>
       </div>

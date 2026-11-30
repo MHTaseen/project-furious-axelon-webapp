@@ -126,6 +126,16 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 
 **Cashier View:** 5. Sign in as a **Cashier** → Home dashboard shows Today's Sales (own sales only), Dues, Stock Alerts, and Birthdays — **Profit** cards and **Owner Daily Summary** are completely hidden; navigating to `/reports` redirects to Home.
 
+### Stage 8 — Offline & PWA
+
+**Owner / Manager / Cashier Views:**
+
+1. **Installable PWA:** Open the deployed Vercel app in Chrome (Android or Desktop) → confirm the browser's **Install App** prompt/icon is available and opens cleanly in standalone mode with the Furious Axelon icon.
+2. **Offline POS Sale:** Visit **Sell** once while online (caches shop products, customers, and active offers into IndexedDB — with zero buying prices). Turn on DevTools **Network → Offline** (or airplane mode) → confirm sidebar/header shows **Offline** pill, products & barcode search still work from cache, add an item and tap **Charge** → shows toast **"Saved offline — Pending sync"** and appears in the **Pending Offline Sales** card.
+3. **Internet-Only Screen Notice:** While still offline, tap **Reports**, **Purchases**, or **Money** → confirms a friendly amber banner **"Needs internet connection. You can still make sales offline from the Sell screen."** appears.
+4. **Automatic Reconnect Sync:** Turn internet back ON → status switches to **Online**, queued sale syncs automatically via `create_sale` (`is_offline_sync = true`, idempotent via `client_uuid`), pending count drops to 0, and the sale appears in **Sales History** (flagged `Needs review` if stock went negative while offline).
+5. **Complete IndexedDB Wipe on Sign Out:** Open DevTools **Application → IndexedDB** → confirm `furious_axelon_offline_v1` exists while signed in. Click **Sign Out** → confirm `furious_axelon_offline_v1` is completely deleted!
+
 ---
 
 ## D. Pending Verification Items from Earlier Stages

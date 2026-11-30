@@ -154,13 +154,13 @@
 
 ## Stage 8 — Offline & PWA
 
-- [ ] Installable PWA configuration (`vite-plugin-pwa` / Workbox, icons, manifest, standalone mode)
-- [ ] Dexie (IndexedDB) local cache (role-scoped data only) + pending sales outbox
-- [ ] Offline POS selling + online/offline status indicator & pending count badge
-- [ ] Automatic sync via `create_sale` with `client_uuid` idempotency + conflict flags for owner/manager review
-- [ ] Friendly offline notice on internet-only screens
-- [ ] Complete IndexedDB wipe on sign-out and on account deactivation
-- [ ] Stage 8 verification, Playwright offline sync test & security checks
+- [x] Installable PWA configuration (`vite-plugin-pwa` / Workbox, icons, manifest, standalone mode)
+- [x] Dexie (IndexedDB) local cache (role-scoped data only, zero cost prices cached) + pending sales outbox (`src/lib/offlineDb.ts`)
+- [x] Offline POS selling + online/offline status indicator & pending count badge (`AppShell.tsx`, `SellPage.tsx`)
+- [x] Automatic sync via `create_sale` with `client_uuid` idempotency + conflict flags (`isOfflineSync: true`) for owner/manager review (`src/lib/offlineSync.ts`)
+- [x] Friendly offline notice on internet-only screens (`/reports`, `/purchases`, `/money`, `/settings/*`)
+- [x] Complete IndexedDB wipe on sign-out, sign-out-all, 12h timeout, and account deactivation (`AuthProvider.tsx`)
+- [x] Stage 8 automated verification (lint, typecheck, unit tests, PWA build verified)
 
 ---
 

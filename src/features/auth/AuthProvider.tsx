@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ProfileRow } from '@/lib/database.types';
+import { wipeOfflineDatabase } from '@/lib/offlineDb';
 import { getSupabaseClient } from '@/lib/supabase';
 
 export const SESSION_STARTED_KEY = 'fa_session_started_at';
@@ -90,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setPinLockedOut(false);
     setIsLocked(false);
     clearLocalSessionData();
+    void wipeOfflineDatabase();
     queryClient.clear();
   }, [queryClient]);
 

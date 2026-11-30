@@ -243,6 +243,19 @@ This document records architectural, tooling, security, and implementation decis
 - **Context:** Section 7.8 asks for an in-app "Daily summary" banner at the top of the owner's dashboard and marks web push notifications optional only if 100% free and reliable.
 - **Decision:** Implemented the live **Owner Daily Summary** card at the top of `HomePage` (showing today's net sales, net profit, expenses, and low-stock count in `Asia/Dhaka` time) and skipped web push notifications to avoid unreliable iOS Safari push requirements and third-party notification services. All reports in `ReportsPage` use Recharts and export to both Excel (`ExcelJS`) and PDF (`jsPDF`). No new database migration was needed for Stage 7.
 
+---
+
+## Stage 8 — Offline & PWA
+
+### D-028: Role-Scoped Dexie IndexedDB Cache, Idempotent Outbox Sync & Full Logout Wipe
+
+- **Context:** Section 8 requires installable PWA support, offline POS selling with automatic idempotent sync via `client_uuid`, zero sensitive cost data cached for cashiers, friendly offline notices on internet-only screens, and complete IndexedDB deletion on sign-out or deactivation.
+- **Decision:**
+  - Configured `vite-plugin-pwa` (Workbox `autoUpdate`, `maximumFileSizeToCacheInBytes: 4 MB`, SVG standard + maskable app icons, `worker-src 'self'` CSP header).
+  - Created `src/lib/offlineDb.ts` (Dexie `furious_axelon_offline_v1`) caching only `PosProductOption` (explicitly excluding buying/cost prices), customers, active offers, and queued `pendingSales`.
+  - Created `src/lib/offlineSync.ts` with a module-level concurrency mutex (`globalSyncInFlight`) that automatically replays queued sales via `createSaleRpc({ ..., isOfflineSync: true })` on reconnect (leveraging `client_uuid` idempotency and server-side `needs_review` negative-stock flagging) and supports manual Sync Now / Discard.
+  - Wired `void wipeOfflineDatabase()` inside `AuthProvider.resetAuthState()` so Sign Out, Sign Out All Devices, 12-hour session expiration, and deactivated account detection always wipe IndexedDB completely. No new database migration was needed for Stage 8.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

@@ -2,10 +2,12 @@ import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Camera,
+  CloudOff,
   Minus,
   PauseCircle,
   PlayCircle,
   Plus,
+  RefreshCw,
   Search,
   ShoppingCart,
   Trash2,
@@ -44,7 +46,9 @@ import { SaleReceiptDialog } from '@/features/sell/components/SaleReceiptDialog'
 import { SalesHistoryTab } from '@/features/sell/components/SalesHistoryTab';
 import { computeCartTotals } from '@/features/sell/schemas';
 import type {
+  CustomerWithDue,
   HeldBillPayload,
+  OfferRow,
   PosCartItem,
   PosPaymentLine,
   PosProductOption,
@@ -56,6 +60,18 @@ import { useShop } from '@/features/shops/ShopProvider';
 import type { DiscountType, HeldBillRow, PriceTier } from '@/lib/database.types';
 import { mapDatabaseError } from '@/lib/errors';
 import { formatBDT, formatDhakaDateTime, formatQty } from '@/lib/format';
+import {
+  OFFLINE_QUEUE_EVENT,
+  cachePosData,
+  decrementCachedStockPreview,
+  isLikelyOfflineError,
+  listPendingSales,
+  queueOfflineSale,
+  readCachedPosData,
+  removePendingSale,
+  type PendingOfflineSale,
+} from '@/lib/offlineDb';
+import { useOfflineOutboxSync } from '@/lib/offlineSync';
 
 export function SellPage() {
   const { t, i18n } = useTranslation();
@@ -88,6 +104,14 @@ export function SellPage() {
   const [chargeOpen, setChargeOpen] = React.useState(false);
   const [charging, setCharging] = React.useState(false);
   const [receiptSale, setReceiptSale] = React.useState<SaleWithDetails | null>(null);
+  const [cachedFallback, setCachedFallback] = React.useState<{
+    products: PosProductOption[];
+    customers: CustomerWithDue[];
+    offers: OfferRow[];
+  }>({ products: [], customers: [], offers: [] });
+  const [pendingOfflineSales, setPendingOfflineSales] = React.useState<PendingOfflineSale[]>([]);
+
+  const { isOnline, syncing, syncNow } = useOfflineOutboxSync(Boolean(shopId));
 
   const metaQuery = useQuery({
     queryKey: ['shop-catalog-meta', shopId],
@@ -133,12 +157,47 @@ export function SellPage() {
     queryFn: () => fetchHeldBills(shopId as string),
   });
 
-  const customers = React.useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
-  const posProducts = React.useMemo(
+  const onlineCustomers = React.useMemo(() => customersQuery.data ?? [], [customersQuery.data]);
+  const onlineProducts = React.useMemo(
     () => buildPosProductOptions(productsQuery.data ?? []),
     [productsQuery.data],
   );
-  const offers = React.useMemo(() => offersQuery.data ?? [], [offersQuery.data]);
+  const onlineOffers = React.useMemo(() => offersQuery.data ?? [], [offersQuery.data]);
+
+  // Cache role-safe POS data into IndexedDB whenever online data loads
+  React.useEffect(() => {
+    if (!shopId || !isOnline || !productsQuery.data) return;
+    void cachePosData(shopId, onlineProducts, onlineCustomers, onlineOffers);
+  }, [shopId, isOnline, productsQuery.data, onlineProducts, onlineCustomers, onlineOffers]);
+
+  // Load cached POS data & pending offline queue for current shop
+  React.useEffect(() => {
+    if (!shopId) return;
+    let cancelled = false;
+    const loadOfflineState = async () => {
+      const [cached, pending] = await Promise.all([
+        readCachedPosData(shopId),
+        listPendingSales(shopId),
+      ]);
+      if (!cancelled) {
+        setCachedFallback(cached);
+        setPendingOfflineSales(pending);
+      }
+    };
+    void loadOfflineState();
+    const onQueueChange = () => {
+      void loadOfflineState();
+    };
+    window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueChange);
+    };
+  }, [shopId]);
+
+  const customers = onlineCustomers.length > 0 ? onlineCustomers : cachedFallback.customers;
+  const posProducts = onlineProducts.length > 0 ? onlineProducts : cachedFallback.products;
+  const offers = onlineOffers.length > 0 ? onlineOffers : cachedFallback.offers;
   const heldBills = heldBillsQuery.data ?? [];
   const meta = metaQuery.data ?? { categories: [], brands: [], units: [], customFields: [] };
 
@@ -346,6 +405,43 @@ export function SellPage() {
     setActiveTab('pos');
   };
 
+  const saveSaleToOfflineQueue = async (
+    payments: PosPaymentLine[],
+    ownerOverride: boolean,
+    note: string,
+  ) => {
+    if (!shopId || !activeShop) return;
+    await queueOfflineSale({
+      clientUuid: pendingClientUuid,
+      shopId,
+      shopName: activeShop.name,
+      customerId,
+      customerName: selectedCustomer?.name ?? t('sell.walkInCustomer'),
+      priceTier,
+      billDiscountType,
+      billDiscountValue,
+      note,
+      ownerOverride,
+      quotationId: convertingQuoteId,
+      items: cart,
+      payments,
+      grandTotalPreview: totals.grandTotal,
+      createdAt: new Date().toISOString(),
+      status: 'pending',
+      errorMessage: null,
+    });
+    await decrementCachedStockPreview(shopId, cart);
+    const updatedCache = await readCachedPosData(shopId);
+    setCachedFallback(updatedCache);
+    showToast({
+      title: t('offline.savedOfflineTitle'),
+      description: t('offline.savedOfflineDescription'),
+      variant: 'info',
+    });
+    setChargeOpen(false);
+    resetCart();
+  };
+
   const handleConfirmCharge = async (
     payments: PosPaymentLine[],
     ownerOverride: boolean,
@@ -354,6 +450,11 @@ export function SellPage() {
     if (!shopId || !activeShop || cart.length === 0) return;
     setCharging(true);
     try {
+      if (!isOnline) {
+        await saveSaleToOfflineQueue(payments, ownerOverride, note);
+        return;
+      }
+
       const result = await createSaleRpc({
         shopId,
         customerId,
@@ -378,6 +479,19 @@ export function SellPage() {
       await refreshAll();
       if (fullSale) setReceiptSale(fullSale);
     } catch (err) {
+      if (isLikelyOfflineError(err)) {
+        try {
+          await saveSaleToOfflineQueue(payments, ownerOverride, note);
+          return;
+        } catch (queueErr) {
+          showToast({
+            title: t('common.errorTitle'),
+            description: mapDatabaseError(queueErr, t),
+            variant: 'error',
+          });
+          return;
+        }
+      }
       showToast({
         title: t('common.errorTitle'),
         description: mapDatabaseError(err, t),
@@ -385,6 +499,22 @@ export function SellPage() {
       });
     } finally {
       setCharging(false);
+    }
+  };
+
+  const handleManualSync = async () => {
+    const summary = await syncNow(true);
+    if (summary.syncedCount > 0) {
+      showToast({
+        title: t('offline.syncedSuccess', { count: summary.syncedCount }),
+        variant: 'success',
+      });
+      await refreshAll();
+    } else if (summary.failedCount > 0) {
+      showToast({
+        title: t('offline.syncFailedSome', { count: summary.failedCount }),
+        variant: 'error',
+      });
     }
   };
 
@@ -423,6 +553,81 @@ export function SellPage() {
           ))}
         </div>
       </div>
+
+      {!isOnline || pendingOfflineSales.length > 0 ? (
+        <Card className="border-amber-500/40 bg-amber-500/5">
+          <CardContent className="space-y-3 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CloudOff className="size-4 text-amber-600" aria-hidden="true" />
+                <p className="text-sm font-semibold">
+                  {!isOnline ? t('offline.posOfflineMode') : t('offline.pendingSyncTitle')}
+                </p>
+                {pendingOfflineSales.length > 0 ? (
+                  <Badge variant="secondary">
+                    {t('offline.pendingCount', { count: pendingOfflineSales.length })}
+                  </Badge>
+                ) : null}
+              </div>
+              {pendingOfflineSales.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!isOnline || syncing}
+                  onClick={() => void handleManualSync()}
+                >
+                  <RefreshCw
+                    className={`size-4 ${syncing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>{syncing ? t('offline.syncing') : t('offline.syncNow')}</span>
+                </Button>
+              ) : null}
+            </div>
+            {pendingOfflineSales.length > 0 ? (
+              <div className="space-y-2">
+                {pendingOfflineSales.map((queued) => (
+                  <div
+                    key={queued.clientUuid}
+                    className="bg-background flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold">
+                        {queued.customerName} · {formatBDT(queued.grandTotalPreview)}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {queued.items.length} · {formatDhakaDateTime(queued.createdAt)}
+                      </p>
+                      {queued.errorMessage ? (
+                        <p className="text-destructive mt-0.5">{queued.errorMessage}</p>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={queued.status === 'failed' ? 'destructive' : 'secondary'}>
+                        {queued.status === 'failed'
+                          ? t('offline.statusFailed')
+                          : t('offline.statusPending')}
+                      </Badge>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void removePendingSale(queued.clientUuid)}
+                        aria-label={t('common.delete')}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-xs">{t('offline.posOfflineHint')}</p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {activeTab === 'pos' ? (
         <div className="grid gap-5 lg:grid-cols-12">

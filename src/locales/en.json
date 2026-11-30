@@ -851,5 +851,23 @@
     "damagesLoss": "Damages Loss",
     "customerDuesAging": "Customer Dues Aging",
     "supplierBalances": "Supplier Dues & Credits"
+  },
+  "offline": {
+    "online": "Online",
+    "offline": "Offline",
+    "syncing": "Syncing...",
+    "syncNow": "Sync Now",
+    "pendingCount": "{{count}} pending",
+    "pendingShort": "{{count}} sync",
+    "needsInternetBanner": "Needs internet connection. You can still make sales offline from the Sell screen.",
+    "posOfflineMode": "Offline Mode — Selling from saved catalog",
+    "posOfflineHint": "Sales made while offline are saved safely on this device and will sync automatically when internet returns.",
+    "pendingSyncTitle": "Pending Offline Sales",
+    "savedOfflineTitle": "Saved offline — Pending sync",
+    "savedOfflineDescription": "This sale will sync automatically as soon as your internet returns.",
+    "syncedSuccess": "{{count}} offline sale(s) synced successfully.",
+    "syncFailedSome": "{{count}} offline sale(s) need review before syncing.",
+    "statusPending": "Pending sync",
+    "statusFailed": "Needs review"
   }
 }
