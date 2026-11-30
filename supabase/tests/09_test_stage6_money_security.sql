@@ -15,6 +15,9 @@ DECLARE
   v_closing_id uuid;
   v_prod_a uuid;
   v_var_a uuid;
+  v_sale_res jsonb;
+  v_sale_item_id uuid;
+  v_cust_id uuid;
   v_profit record;
   v_cnt integer;
   v_blocked boolean;
@@ -53,11 +56,16 @@ BEGIN
     'variants', jsonb_build_array(jsonb_build_object('variant_name', 'Default', 'buying_price', 600, 'retail_price', 1000, 'opening_stock', 5))
   ));
   SELECT id INTO v_var_a FROM public.product_variants WHERE product_id = v_prod_a LIMIT 1;
-  PERFORM public.create_sale(jsonb_build_object(
-    'shop_id', v_shop_a,
+  INSERT INTO public.customers (name, phone, credit_limit)
+  VALUES ('__s6_cust', '+8801744444444', 5000)
+  RETURNING id INTO v_cust_id;
+
+  v_sale_res := public.create_sale(jsonb_build_object(
+    'shop_id', v_shop_a, 'customer_id', v_cust_id,
     'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a, 'quantity', 1)),
-    'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 1000))
+    'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 800))
   ));
+  SELECT id INTO v_sale_item_id FROM public.sale_items WHERE sale_id = (v_sale_res ->> 'sale_id')::uuid LIMIT 1;
 
   -- Expense of 150 -> Net Profit 250; Owner withdrawal of 200 MUST NOT reduce net profit!
   PERFORM public.record_expense(v_shop_a, v_cat_id, 150, 'cash', NULL, 'Electricity');
@@ -69,7 +77,7 @@ BEGIN
     RAISE EXCEPTION 'FAILURE: Profit summary mismatch: %', v_profit;
   END IF;
 
-  -- Close daily cash & verify second close fails until owner reopens
+  -- Close daily cash & verify second close fails, AND closed day blocks ALL sales/payments/refunds/expenses until owner reopens
   v_closing_id := public.close_daily_cash(v_shop_a, '2026-01-15', 550, 'Closed');
   v_blocked := false;
   BEGIN
@@ -77,9 +85,72 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'FAILURE: Closed day was overwritten without reopen!'; END IF;
+
+  -- Even Owner aal2 CANNOT post a sale, expense, or withdrawal into closed date 2026-01-15
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a, 'sale_date', '2026-01-15',
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 1000))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Sale posted into a closed daily cash closing day!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.record_expense(v_shop_a, v_cat_id, 50, 'cash', '2026-01-15', 'Blocked expense');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Expense posted into a closed daily cash closing day!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.record_owner_withdrawal(v_shop_a, 50, 'cash', '2026-01-15', 'Blocked withdrawal');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Withdrawal posted into a closed daily cash closing day!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.collect_customer_payment(v_shop_a, v_cust_id, 100, 'cash', '2026-01-15');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Customer payment posted into a closed daily cash closing day!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.return_sale(jsonb_build_object(
+      'shop_id', v_shop_a, 'sale_id', (v_sale_res ->> 'sale_id')::uuid,
+      'return_date', '2026-01-15', 'refund_method', 'cash', 'restock_condition', 'restock', 'reason', 'Closed day return',
+      'items', jsonb_build_array(jsonb_build_object('sale_item_id', v_sale_item_id, 'quantity', 1))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Sale return/refund posted into a closed daily cash closing day!'; END IF;
+
+  -- Owner reopens 2026-01-15 -> posting into 2026-01-15 now SUCCEEDS!
   PERFORM public.reopen_daily_closing(v_closing_id, 'Recount');
+  PERFORM public.record_expense(v_shop_a, v_cat_id, 50, 'cash', '2026-01-15', 'Allowed after reopen');
+
+  -- Owner CANNOT set future dates on expenses or daily closings
+  v_blocked := false;
+  BEGIN
+    PERFORM public.record_expense(v_shop_a, v_cat_id, 50, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1), 'Future expense');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Owner set a future expense date!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.close_daily_cash(v_shop_a, ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1), 100, 'Future close');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Owner closed a future date!'; END IF;
 
   -- Manager sees 0 cash_accounts, 0 cash_transactions, 0 owner_withdrawals (Section 11.2!)
+  -- AND Manager CANNOT backdate or future-date expenses or daily cash closings!
   PERFORM set_config('request.jwt.claim.sub', v_mgr_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_mgr_id::text, 'role', 'authenticated', 'aal', 'aal1')::text, true);
   SELECT
@@ -90,6 +161,20 @@ BEGIN
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'SECURITY FAILURE: Manager read % cashbook/withdrawal rows (expected 0)!', v_cnt;
   END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.record_expense(v_shop_a, v_cat_id, 50, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1), 'Manager backdate');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Manager was allowed to backdate an expense!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.close_daily_cash(v_shop_a, ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1), 100, 'Manager backdate close');
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Manager was allowed to close a past date!'; END IF;
 
   -- Cashier sees 0 rows in ALL Stage 6 tables & cannot call get_profit_summary
   PERFORM set_config('request.jwt.claim.sub', v_cashier_id::text, true);

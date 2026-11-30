@@ -192,8 +192,26 @@ export function mapDatabaseError(
     return t('errors.installmentOverpayment');
   }
 
-  if (/Daily cash for this date is already closed/i.test(raw)) {
+  if (
+    /Daily cash for this date is already closed|daily cash closing is already closed/i.test(raw)
+  ) {
     return t('errors.dayAlreadyClosed');
+  }
+
+  if (/Future business dates are not allowed/i.test(raw)) {
+    return t('errors.futureDateNotAllowed');
+  }
+
+  if (/Only today's date .* is allowed for staff/i.test(raw)) {
+    return t('errors.staffTodayDateOnly');
+  }
+
+  if (
+    /offline_created_at|Offline-synced sales must include|Offline sync timestamp|Offline sale date cannot be older/i.test(
+      raw,
+    )
+  ) {
+    return t('errors.invalidOfflineTimestamp');
   }
 
   if (/Choose two different accounts to transfer between/i.test(raw)) {

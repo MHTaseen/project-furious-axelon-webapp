@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Cake,
   CalendarClock,
+  CheckCircle2,
   DatabaseBackup,
   Package,
   ShoppingBag,
@@ -17,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { getUpcomingBirthdays } from '@/features/customers/schemas';
 import { fetchProfitSummary } from '@/features/money/api';
@@ -26,15 +28,23 @@ import {
   fetchStockSummary,
 } from '@/features/products/api';
 import { buildVariantPickerOptions, fetchExpiringBatches } from '@/features/purchases/api';
-import { fetchCustomersWithDues, fetchSalesWithDetails } from '@/features/sell/api';
+import {
+  fetchCustomersWithDues,
+  fetchNeedsReviewSales,
+  fetchSalesWithDetails,
+  markSaleReviewedRpc,
+} from '@/features/sell/api';
 import { isBackupOverdue } from '@/features/settings/backup';
 import { useShop } from '@/features/shops/ShopProvider';
+import { mapDatabaseError } from '@/lib/errors';
 import { formatBDT, formatDhakaDateTime, getDhakaISODate } from '@/lib/format';
 
 export function HomePage() {
   const { t, i18n } = useTranslation();
+  const { showToast } = useToast();
   const { profile } = useAuth();
   const { activeShop, loading } = useShop();
+  const queryClient = useQueryClient();
 
   const locale = i18n.language === 'bn' ? 'bn' : 'en';
   const isOwner = profile?.role === 'owner';
@@ -42,6 +52,7 @@ export function HomePage() {
   const shopId = activeShop?.id ?? null;
   const [todayIso] = React.useState(() => getDhakaISODate());
   const [backupReminderDue] = React.useState(() => isBackupOverdue(Date.now()));
+  const [reviewingSaleId, setReviewingSaleId] = React.useState<string | null>(null);
 
   const summaryQuery = useQuery({
     queryKey: ['shop-stock-summary', shopId],
@@ -90,6 +101,32 @@ export function HomePage() {
     enabled: shopId !== null && canManage && productsQuery.data !== undefined,
     queryFn: () => fetchExpiringBatches(shopId as string, variants, 30),
   });
+
+  const needsReviewQuery = useQuery({
+    queryKey: ['needs-review-sales', shopId],
+    enabled: shopId !== null && canManage,
+    queryFn: () => fetchNeedsReviewSales(shopId as string),
+  });
+
+  const handleMarkReviewed = async (saleId: string) => {
+    setReviewingSaleId(saleId);
+    try {
+      await markSaleReviewedRpc(saleId);
+      showToast({ title: t('home.markedReviewed'), variant: 'success' });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['needs-review-sales', shopId] }),
+        queryClient.invalidateQueries({ queryKey: ['shop-sales', shopId] }),
+      ]);
+    } catch (err) {
+      showToast({
+        title: t('common.errorTitle'),
+        description: mapDatabaseError(err, t),
+        variant: 'error',
+      });
+    } finally {
+      setReviewingSaleId(null);
+    }
+  };
 
   const todaySales = React.useMemo(
     () => (salesQuery.data ?? []).filter((s) => s.sale_date === todayIso),
@@ -186,6 +223,57 @@ export function HomePage() {
                   (summaryQuery.data?.out_of_stock_variants ?? 0)}
               </p>
             </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Owner & Manager: Sales Needing Review (Offline-synced / Negative-stock flags) */}
+      {canManage && (needsReviewQuery.data ?? []).length > 0 ? (
+        <Card className="border-amber-500/40 bg-amber-500/5">
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <AlertTriangle className="size-4 text-amber-600" aria-hidden="true" />
+                <span>{t('home.needsReviewTitle')}</span>
+                <Badge variant="warning">{(needsReviewQuery.data ?? []).length}</Badge>
+              </CardTitle>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/sell">{t('home.openSalesHistory')}</Link>
+              </Button>
+            </div>
+            <CardDescription>{t('home.needsReviewDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {(needsReviewQuery.data ?? []).map((sale) => (
+              <div
+                key={sale.id}
+                className="bg-background flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold">
+                    {sale.invoice_number} · {formatBDT(Number(sale.grand_total))}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {sale.sale_date} · {formatDhakaDateTime(sale.created_at, locale)}
+                  </p>
+                  {sale.review_note ? (
+                    <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
+                      {sale.review_note}
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={reviewingSaleId === sale.id}
+                  onClick={() => void handleMarkReviewed(sale.id)}
+                >
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                  <span>{t('home.markReviewed')}</span>
+                </Button>
+              </div>
+            ))}
           </CardContent>
         </Card>
       ) : null}

@@ -672,6 +672,7 @@ DECLARE
   v_points_earned integer := 0;
   v_quote_status text;
   v_auto_pay_method text;
+  v_offline_ts timestamptz;
 BEGIN
   v_shop_id := (p_payload ->> 'shop_id')::uuid;
   v_customer_id := NULLIF(p_payload ->> 'customer_id', '')::uuid;
@@ -742,10 +743,33 @@ BEGIN
     END IF;
   END IF;
 
-  v_sale_date := COALESCE(
-    NULLIF(p_payload ->> 'sale_date', '')::date,
-    (now() AT TIME ZONE 'Asia/Dhaka')::date
-  );
+  v_owner_override := COALESCE((p_payload ->> 'owner_override')::boolean, false);
+  v_is_offline_sync := COALESCE((p_payload ->> 'is_offline_sync')::boolean, false);
+
+  IF v_is_offline_sync THEN
+    IF NULLIF(trim(COALESCE(p_payload ->> 'offline_created_at', '')), '') IS NULL THEN
+      RAISE EXCEPTION 'Offline-synced sales must include a valid offline_created_at timestamp';
+    END IF;
+    v_offline_ts := (p_payload ->> 'offline_created_at')::timestamptz;
+    IF v_offline_ts >= now() THEN
+      RAISE EXCEPTION 'offline_created_at must be earlier than the current sync time';
+    END IF;
+    IF v_offline_ts < (now() - interval '3 days') THEN
+      RAISE EXCEPTION 'Offline sync timestamp cannot be older than 3 days';
+    END IF;
+    v_sale_date := private.validate_business_date((v_offline_ts AT TIME ZONE 'Asia/Dhaka')::date, true);
+    v_needs_review := true;
+    v_review_notes := array_append(
+      v_review_notes,
+      'Offline-synced sale (created ' || to_char(v_offline_ts AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD HH24:MI') || ' BST)'
+    );
+  ELSE
+    v_sale_date := private.validate_business_date(
+      NULLIF(p_payload ->> 'sale_date', '')::date,
+      false
+    );
+  END IF;
+
   v_bill_disc_type := COALESCE(NULLIF(p_payload ->> 'bill_discount_type', ''), 'none');
   v_bill_disc_val := COALESCE(NULLIF(p_payload ->> 'bill_discount_value', '')::numeric(14, 2), 0.00);
   IF v_bill_disc_type NOT IN ('none', 'percent', 'fixed') OR v_bill_disc_val < 0 THEN
@@ -754,9 +778,6 @@ BEGIN
   IF v_bill_disc_type = 'percent' AND v_bill_disc_val > 100 THEN
     RAISE EXCEPTION 'Discount percentage cannot exceed 100%%';
   END IF;
-
-  v_owner_override := COALESCE((p_payload ->> 'owner_override')::boolean, false);
-  v_is_offline_sync := COALESCE((p_payload ->> 'is_offline_sync')::boolean, false);
 
   IF v_quotation_id IS NOT NULL THEN
     SELECT status INTO v_quote_status
@@ -1243,9 +1264,9 @@ BEGIN
     RAISE EXCEPTION 'Store credit refund requires a customer on the sale';
   END IF;
 
-  v_date := COALESCE(
+  v_date := private.validate_business_date(
     NULLIF(p_payload ->> 'return_date', '')::date,
-    (now() AT TIME ZONE 'Asia/Dhaka')::date
+    false
   );
   v_return_number := private.next_shop_doc_number(v_shop_id, 'sale_return', 'SR');
 
@@ -1508,7 +1529,7 @@ BEGIN
   )
   VALUES (
     v_shop_id, v_customer_id, v_quote_number,
-    COALESCE(NULLIF(p_payload ->> 'quote_date', '')::date, (now() AT TIME ZONE 'Asia/Dhaka')::date),
+    private.validate_business_date(NULLIF(p_payload ->> 'quote_date', '')::date, false),
     NULLIF(p_payload ->> 'valid_until', '')::date,
     v_price_tier, v_shop_vat, 'draft', COALESCE(p_payload ->> 'note', ''), auth.uid()
   )
@@ -1891,12 +1912,42 @@ GRANT ALL ON
   public.quotation_items
 TO service_role;
 
+-- 6.6 Mark Flagged Sale Reviewed (Owner aal2 or assigned Shop Manager ONLY)
+CREATE OR REPLACE FUNCTION public.mark_sale_reviewed(p_sale_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_shop_id uuid;
+BEGIN
+  SELECT shop_id INTO v_shop_id
+  FROM public.sales
+  WHERE id = p_sale_id AND deleted_at IS NULL
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Sale not found';
+  END IF;
+
+  IF NOT private.is_shop_manager_or_owner(v_shop_id) THEN
+    RAISE EXCEPTION 'Only the owner (with 2FA) or an assigned shop manager can mark sales reviewed';
+  END IF;
+
+  UPDATE public.sales
+  SET needs_review = false
+  WHERE id = p_sale_id;
+END;
+$$;
+
 -- Explicit REVOKE then GRANT on Stage 4 intentional public RPCs
 REVOKE EXECUTE ON FUNCTION public.create_sale(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.return_sale(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.exchange_sale(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.create_quotation(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.create_gift_voucher(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.mark_sale_reviewed(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.prepare_staff_permanent_delete(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.create_sale(jsonb) TO authenticated;
@@ -1904,4 +1955,5 @@ GRANT EXECUTE ON FUNCTION public.return_sale(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.exchange_sale(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_quotation(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_gift_voucher(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_sale_reviewed(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.prepare_staff_permanent_delete(uuid, uuid) TO service_role;

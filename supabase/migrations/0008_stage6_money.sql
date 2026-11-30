@@ -232,6 +232,82 @@ CREATE TRIGGER cash_transactions_immutable
   BEFORE UPDATE OR DELETE ON public.cash_transactions
   FOR EACH ROW EXECUTE FUNCTION public.prevent_cash_transactions_mutation();
 
+-- Internal helper in `private` to enforce closed daily cash closing lock
+CREATE OR REPLACE FUNCTION private.assert_day_not_closed(
+  p_shop_id uuid,
+  p_date date
+)
+RETURNS void
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF p_shop_id IS NULL OR p_date IS NULL THEN
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.daily_closings dc
+    WHERE dc.shop_id = p_shop_id
+      AND dc.closing_date = p_date
+      AND dc.status = 'closed'
+  ) THEN
+    RAISE EXCEPTION 'Cannot post transactions on % because daily cash closing is already closed. Owner must reopen the day first.', p_date;
+  END IF;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION private.assert_day_not_closed(uuid, date) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.enforce_day_not_closed()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'sales' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.sale_date);
+  ELSIF TG_TABLE_NAME = 'sale_payments' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.payment_date);
+  ELSIF TG_TABLE_NAME = 'sale_returns' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.return_date);
+  ELSIF TG_TABLE_NAME = 'customer_payments' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.payment_date);
+  ELSIF TG_TABLE_NAME = 'supplier_payments' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.payment_date);
+  ELSIF TG_TABLE_NAME = 'expenses' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.expense_date);
+  ELSIF TG_TABLE_NAME = 'owner_withdrawals' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.withdrawal_date);
+  ELSIF TG_TABLE_NAME = 'cash_transactions' THEN
+    PERFORM private.assert_day_not_closed(NEW.shop_id, NEW.tx_date);
+  ELSIF TG_TABLE_NAME = 'installments' THEN
+    IF NEW.amount_paid > OLD.amount_paid THEN
+      PERFORM private.assert_day_not_closed(
+        NEW.shop_id,
+        COALESCE(NEW.paid_date, (now() AT TIME ZONE 'Asia/Dhaka')::date)
+      );
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.enforce_day_not_closed() FROM PUBLIC, anon, authenticated;
+
+-- Enforce closed-day lock across ALL sales, payments, refunds, expenses, withdrawals, installments & cashbook entries
+CREATE TRIGGER sales_block_closed_day BEFORE INSERT ON public.sales FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER sale_payments_block_closed_day BEFORE INSERT ON public.sale_payments FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER sale_returns_block_closed_day BEFORE INSERT ON public.sale_returns FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER customer_payments_block_closed_day BEFORE INSERT ON public.customer_payments FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER supplier_payments_block_closed_day BEFORE INSERT ON public.supplier_payments FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER expenses_block_closed_day BEFORE INSERT ON public.expenses FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER owner_withdrawals_block_closed_day BEFORE INSERT ON public.owner_withdrawals FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER cash_transactions_block_closed_day BEFORE INSERT ON public.cash_transactions FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+CREATE TRIGGER installments_block_closed_day BEFORE UPDATE OF amount_paid ON public.installments FOR EACH ROW EXECUTE FUNCTION public.enforce_day_not_closed();
+
 -- Internal helper in `private` to map payment method -> shop's cash_account id and post
 CREATE OR REPLACE FUNCTION private.post_cash_entry(
   p_shop_id uuid,
@@ -349,6 +425,30 @@ CREATE TRIGGER sale_returns_to_cashbook AFTER UPDATE OF refund_amount ON public.
   FOR EACH ROW WHEN (OLD.refund_amount = 0 AND NEW.refund_amount > 0)
   EXECUTE FUNCTION public.trg_sale_return_to_cashbook();
 
+CREATE OR REPLACE FUNCTION public.trg_installment_payment_to_cashbook()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.amount_paid > OLD.amount_paid AND NEW.payment_method IS NOT NULL THEN
+    PERFORM private.post_cash_entry(
+      NEW.shop_id,
+      NEW.payment_method,
+      'in',
+      'due_collection',
+      round(NEW.amount_paid - OLD.amount_paid, 2),
+      'installment',
+      NEW.id,
+      COALESCE(NEW.paid_date, (now() AT TIME ZONE 'Asia/Dhaka')::date),
+      'Installment #' || NEW.installment_no
+    );
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.trg_installment_payment_to_cashbook() FROM PUBLIC, anon, authenticated;
+CREATE TRIGGER installments_to_cashbook AFTER UPDATE OF amount_paid ON public.installments
+  FOR EACH ROW WHEN (NEW.amount_paid > OLD.amount_paid)
+  EXECUTE FUNCTION public.trg_installment_payment_to_cashbook();
+
 -- Standard audit/created_by/updated_at triggers
 CREATE TRIGGER expense_categories_enforce_created_by BEFORE INSERT ON public.expense_categories FOR EACH ROW EXECUTE FUNCTION public.enforce_insert_created_by();
 CREATE TRIGGER expense_categories_enforce_not_deleted BEFORE INSERT ON public.expense_categories FOR EACH ROW EXECUTE FUNCTION public.enforce_insert_not_deleted();
@@ -403,7 +503,7 @@ BEGIN
   WHERE id = p_category_id AND shop_id = p_shop_id AND deleted_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'Expense category not found in this shop'; END IF;
 
-  v_date := COALESCE(p_expense_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_expense_date, false);
 
   INSERT INTO public.expenses (shop_id, category_id, amount, payment_method, expense_date, note, created_by)
   VALUES (p_shop_id, p_category_id, v_amt, p_payment_method, v_date, COALESCE(p_note, ''), auth.uid())
@@ -444,7 +544,7 @@ BEGIN
   IF p_payment_method NOT IN ('cash', 'bkash', 'nagad', 'bank') THEN
     RAISE EXCEPTION 'Invalid payment method';
   END IF;
-  v_date := COALESCE(p_withdrawal_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_withdrawal_date, false);
 
   INSERT INTO public.owner_withdrawals (shop_id, amount, payment_method, withdrawal_date, note, created_by)
   VALUES (p_shop_id, v_amt, p_payment_method, v_date, COALESCE(p_note, ''), auth.uid())
@@ -510,16 +610,19 @@ DECLARE
   v_expected numeric(14, 2);
   v_existing record;
   v_id uuid;
+  v_date date;
 BEGIN
   IF NOT private.is_shop_manager_or_owner(p_shop_id) THEN
     RAISE EXCEPTION 'Only the owner (with 2FA) or an assigned shop manager can close daily cash';
   END IF;
 
+  v_date := private.validate_business_date(p_closing_date, false);
+
   v_counted := round(COALESCE(p_counted_cash, 0)::numeric, 2);
   IF v_counted < 0 THEN RAISE EXCEPTION 'Counted cash cannot be negative'; END IF;
 
   SELECT * INTO v_existing FROM public.daily_closings
-  WHERE shop_id = p_shop_id AND closing_date = p_closing_date
+  WHERE shop_id = p_shop_id AND closing_date = v_date
   FOR UPDATE;
 
   IF FOUND AND v_existing.status = 'closed' THEN
@@ -547,7 +650,7 @@ BEGIN
       shop_id, closing_date, expected_cash, counted_cash, difference, status, note, closed_by, created_by
     )
     VALUES (
-      p_shop_id, p_closing_date, v_expected, v_counted, round(v_counted - v_expected, 2),
+      p_shop_id, v_date, v_expected, v_counted, round(v_counted - v_expected, 2),
       'closed', COALESCE(p_note, ''), auth.uid(), auth.uid()
     )
     RETURNING id INTO v_id;

@@ -386,6 +386,27 @@ BEGIN
     RAISE EXCEPTION 'FAILURE: After transfer expected A=4, B=2; got A=%, B=%', v_stock_a, v_stock_b;
   END IF;
 
+  -- 8b. Business date rules (Owner aal2 may backdate, NOBODY may future-date)
+  PERFORM public.receive_purchase(jsonb_build_object(
+    'shop_id', v_shop_a, 'supplier_id', v_sup_a, 'paid_amount', 0,
+    'purchase_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 2)::text,
+    'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a, 'quantity', 1, 'unit_cost', 150))
+  ));
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.receive_purchase(jsonb_build_object(
+      'shop_id', v_shop_a, 'supplier_id', v_sup_a, 'paid_amount', 0,
+      'purchase_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1)::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a, 'quantity', 1, 'unit_cost', 150))
+    ));
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Owner was allowed to set a future purchase_date!';
+  END IF;
+
   -- 9. Owner at aal1 sees 0 Stage 3 rows
   PERFORM set_config(
     'request.jwt.claims',
@@ -465,6 +486,51 @@ BEGIN
   END;
   IF NOT v_blocked THEN
     RAISE EXCEPTION 'SECURITY FAILURE: Manager called soft_delete_supplier!';
+  END IF;
+
+  -- 11b. Manager CANNOT backdate or future-date purchases, payments, returns, or damages
+  v_blocked := false;
+  BEGIN
+    PERFORM public.receive_purchase(jsonb_build_object(
+      'shop_id', v_shop_a, 'supplier_id', v_sup_a, 'paid_amount', 0,
+      'purchase_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1)::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a, 'quantity', 1, 'unit_cost', 150))
+    ));
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Manager was allowed to backdate a purchase!';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.pay_supplier(v_shop_a, v_sup_a, 50, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1));
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Manager was allowed to backdate a supplier payment!';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.return_purchase(v_shop_a, v_sup_a, v_var_a, 1, 'backdate test', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1), NULL);
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Manager was allowed to backdate a purchase return!';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.record_damage(v_shop_a, v_var_a, 1, 'future test', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1));
+  EXCEPTION WHEN OTHERS THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Manager was allowed to future-date a damage entry!';
   END IF;
 
   EXECUTE 'RESET ROLE';

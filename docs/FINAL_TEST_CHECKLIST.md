@@ -34,9 +34,9 @@ _(Stages 7, 8, and 10 required no new database migrations.)_
 
 Open **Supabase Dashboard → Advisors → Security Advisor**:
 
-- **Expected result:** **0 errors** and **45 expected warnings**:
+- **Expected result:** **0 errors** and **46 expected warnings**:
   - 1 Pro-only `auth_leaked_password_protection` warning (accepted, see `D-006`).
-  - 44 `authenticated_security_definer_function_executable` warnings for the 44 intentional `public` RPCs across Stages 1–9 (all verified with `SET search_path = ''`, explicit least-privilege grants, and internal role/shop/`aal2` guards).
+  - 45 `authenticated_security_definer_function_executable` warnings for the 45 intentional `public` RPCs across Stages 1–9 (including `public.mark_sale_reviewed`; all verified with `SET search_path = ''`, explicit least-privilege grants, and internal role/shop/`aal2` guards).
   - **0** RLS errors, **0** exposed `anon` tables, **0** `PUBLIC` functions, **0** leaked `private` helpers.
 
 ---
@@ -132,8 +132,11 @@ Test at `https://furious-axelon.vercel.app` on both Desktop and 360px mobile wid
 1. **Installable PWA:** Open the deployed Vercel app in Chrome (Android or Desktop) → confirm the browser's **Install App** prompt/icon is available and opens cleanly in standalone mode with the Furious Axelon icon.
 2. **Offline POS Sale:** Visit **Sell** once while online (caches shop products, customers, and active offers into IndexedDB — with zero buying prices). Turn on DevTools **Network → Offline** (or airplane mode) → confirm sidebar/header shows **Offline** pill, products & barcode search still work from cache, add an item and tap **Charge** → shows toast **"Saved offline — Pending sync"** and appears in the **Pending Offline Sales** card.
 3. **Internet-Only Screen Notice:** While still offline, tap **Reports**, **Purchases**, or **Money** → confirms a friendly amber banner **"Needs internet connection. You can still make sales offline from the Sell screen."** appears.
-4. **Automatic Reconnect Sync:** Turn internet back ON → status switches to **Online**, queued sale syncs automatically via `create_sale` (`is_offline_sync = true`, idempotent via `client_uuid`), pending count drops to 0, and the sale appears in **Sales History** (flagged `Needs review` if stock went negative while offline).
-5. **Complete IndexedDB Wipe on Sign Out:** Open DevTools **Application → IndexedDB** → confirm `furious_axelon_offline_v1` exists while signed in. Click **Sign Out** → confirm `furious_axelon_offline_v1` is completely deleted!
+4. **Automatic Reconnect Sync & Dashboard "Needs Review":** Turn internet back ON → status switches to **Online**, queued sale syncs automatically via `create_sale` (`is_offline_sync = true` with validated `offline_created_at`), pending count drops to 0, and the sale is **always** flagged `needs_review = true`. Open **Home** as **Owner** or **Manager** → confirm the amber **Needs Review** card lists the offline-synced sale with its original timestamp note and **Mark Reviewed** button (click **Mark Reviewed** → clears immediately). Confirm Cashiers do NOT see the **Needs Review** card.
+5. **Backdating & Closed-Day Lock:**
+   - As **Manager** or **Cashier**: try picking yesterday or tomorrow on a purchase, expense, or payment → blocked with plain error (`Only today's date is allowed for staff` / `Future dates are not allowed`).
+   - As **Owner (2FA)**: verify past dates work on expenses/purchases, future dates are blocked, and once today's **Daily Cash Closing** is closed, trying to post a new sale, payment, refund, or expense on today's date is blocked until you click **Reopen** on that closing!
+6. **Complete IndexedDB Wipe on Sign Out:** Open DevTools **Application → IndexedDB** → confirm `furious_axelon_offline_v1` exists while signed in. Click **Sign Out** → confirm `furious_axelon_offline_v1` is completely deleted!
 
 ### Stage 9 — Extras (Bike Repairs, Warranty, Public Catalog, Recycle Bin, Backup & Settings)
 

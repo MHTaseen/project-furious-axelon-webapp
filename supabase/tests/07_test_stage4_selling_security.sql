@@ -278,6 +278,137 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Cashier called return_sale!';
   END IF;
 
+  -- 5b. Backdating & Offline-Sync security checks for Cashier
+  -- Cashier CANNOT backdate or future-date an online sale
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a,
+      'sale_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1)::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Cashier was allowed to backdate a sale!';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a,
+      'sale_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1)::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Cashier was allowed to future-date a sale!';
+  END IF;
+
+  -- Offline sync MUST reject missing, future, or >3-day-old offline_created_at
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a, 'is_offline_sync', true,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: is_offline_sync=true accepted without offline_created_at!';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a, 'is_offline_sync', true,
+      'offline_created_at', (now() + interval '5 minutes')::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: is_offline_sync=true accepted future offline_created_at!';
+  END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a, 'is_offline_sync', true,
+      'offline_created_at', (now() - interval '4 days')::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: is_offline_sync=true accepted offline_created_at older than 3 days!';
+  END IF;
+
+  -- Valid offline sync (2 days ago) MUST succeed, keep original Dhaka date, and ALWAYS flag needs_review=true
+  v_sale_res := public.create_sale(jsonb_build_object(
+    'shop_id', v_shop_a, 'is_offline_sync', true,
+    'offline_created_at', (now() - interval '2 days')::text,
+    'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+    'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+  ));
+  -- Cashier CANNOT clear needs_review via mark_sale_reviewed
+  v_blocked := false;
+  BEGIN
+    PERFORM public.mark_sale_reviewed((v_sale_res ->> 'sale_id')::uuid);
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Cashier called mark_sale_reviewed!';
+  END IF;
+
+  -- Owner aal2 checks that offline sale kept its original Dhaka date & needs_review=true, can mark reviewed, can backdate, cannot future-date
+  PERFORM set_config('request.jwt.claim.sub', v_owner_id::text, true);
+  PERFORM set_config(
+    'request.jwt.claims',
+    json_build_object('sub', v_owner_id::text, 'role', 'authenticated', 'aal', 'aal2')::text,
+    true
+  );
+  SELECT count(*) INTO v_cnt
+  FROM public.sales
+  WHERE id = (v_sale_res ->> 'sale_id')::uuid
+    AND needs_review = true
+    AND sale_date = ((now() - interval '2 days') AT TIME ZONE 'Asia/Dhaka')::date;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Offline-synced sale was not flagged needs_review=true with original Dhaka date!';
+  END IF;
+  PERFORM public.mark_sale_reviewed((v_sale_res ->> 'sale_id')::uuid);
+  SELECT count(*) INTO v_cnt FROM public.sales WHERE id = (v_sale_res ->> 'sale_id')::uuid AND needs_review = false;
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'FAILURE: mark_sale_reviewed did not clear needs_review!';
+  END IF;
+
+  -- Owner aal2 CAN backdate an online sale, CANNOT set a future sale_date
+  PERFORM public.create_sale(jsonb_build_object(
+    'shop_id', v_shop_a,
+    'sale_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 5)::text,
+    'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+    'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+  ));
+  v_blocked := false;
+  BEGIN
+    PERFORM public.create_sale(jsonb_build_object(
+      'shop_id', v_shop_a,
+      'sale_date', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1)::text,
+      'items', jsonb_build_array(jsonb_build_object('variant_id', v_var_a2, 'quantity', 1)),
+      'payments', jsonb_build_array(jsonb_build_object('payment_method', 'cash', 'amount', 500))
+    ));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Owner was allowed to set a future sale_date!';
+  END IF;
+
   -- 6. Owner at aal1 sees 0 sales/costs/customers
   PERFORM set_config('request.jwt.claim.sub', v_owner_id::text, true);
   PERFORM set_config(

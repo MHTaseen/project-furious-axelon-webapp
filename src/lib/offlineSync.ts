@@ -84,6 +84,7 @@ export function useOfflineOutboxSync(enabled: boolean) {
               ownerOverride: sale.ownerOverride,
               quotationId: sale.quotationId,
               isOfflineSync: true,
+              offlineCreatedAt: sale.createdAt,
               items: sale.items,
               payments: sale.payments,
             });
@@ -114,6 +115,7 @@ export function useOfflineOutboxSync(enabled: boolean) {
             queryClient.invalidateQueries({ queryKey: ['shop-stock-summary'] }),
             queryClient.invalidateQueries({ queryKey: ['shop-customers'] }),
             queryClient.invalidateQueries({ queryKey: ['shop-sales'] }),
+            queryClient.invalidateQueries({ queryKey: ['needs-review-sales'] }),
             queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
             queryClient.invalidateQueries({ queryKey: ['reports-data'] }),
           ]);

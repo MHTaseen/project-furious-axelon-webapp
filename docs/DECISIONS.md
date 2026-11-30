@@ -269,6 +269,18 @@ This document records architectural, tooling, security, and implementation decis
   - Updated `01_verify_rls.sql` to enforce that `anon` can execute ONLY `public.get_public_catalog`, `PUBLIC` executes ZERO functions, and `anon` has ZERO table grants.
   - Expected Supabase Security Advisor warnings after `0009`: **0 errors, 45 expected warnings** (1 Pro-only leaked password + 44 intentional `public` RPCs across Stages 1–9).
 
+---
+
+## Pre-Apply Security Hardening (`0005`–`0008`)
+
+### D-030: Business Date Backdating Controls, Closed-Day Lock & Mandatory Offline Sync Review
+
+- **Context:** Final security audit before applying `0005`–`0009` identified three financial integrity rules that must be enforced strictly inside PostgreSQL:
+  1. **Business date enforcement (`private.validate_business_date` in `0005`):** Cashiers and managers may ONLY post entries with today's `Asia/Dhaka` date (except validated offline-synced sales within the last 3 days). Owner (`aal2`) may backdate entries. **Nobody** may set future business dates on purchases, sales, returns, payments, damages, transfers, expenses, withdrawals, or daily closings.
+  2. **Closed-day transaction lock (`private.assert_day_not_closed` + `BEFORE INSERT`/`UPDATE` triggers in `0008`):** Once a shop's `daily_closings` row for a date has `status = 'closed'`, **nobody** (not even the owner) may post a sale, payment, refund, installment payment, expense, withdrawal, or cashbook transfer on that date until the owner explicitly reopens the day via `reopen_daily_closing`.
+  3. **Offline sync timestamp validation & mandatory review (`create_sale` + `mark_sale_reviewed` in `0006`):** `is_offline_sync = true` is accepted ONLY when `offline_created_at` is present, strictly earlier than server `now()`, and within the last 3 days. Such sales keep their original `Asia/Dhaka` date and are **always** flagged `needs_review = true`, surfaced on the Dashboard's owner/manager **Needs Review** card with one-tap `mark_sale_reviewed`.
+- **Reason:** Prevents staff backdating/future-dating, guarantees closed days remain immutable financial snapshots, and ensures offline-synced sales can never spoof timestamps or escape owner/manager review. Updated Security Advisor expected count after `0009`: **0 errors, 46 expected warnings** (1 Pro-only leaked password + 45 intentional `public` RPCs including `public.mark_sale_reviewed`).
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

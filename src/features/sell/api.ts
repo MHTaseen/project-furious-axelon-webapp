@@ -252,6 +252,8 @@ export async function createSaleRpc(params: {
   ownerOverride: boolean;
   quotationId?: string | null;
   isOfflineSync?: boolean;
+  offlineCreatedAt?: string | null;
+  saleDate?: string | null;
   items: PosCartItem[];
   payments: PosPaymentLine[];
 }): Promise<CreateSaleResult> {
@@ -266,6 +268,8 @@ export async function createSaleRpc(params: {
     note: params.note,
     owner_override: params.ownerOverride,
     is_offline_sync: Boolean(params.isOfflineSync),
+    offline_created_at: params.offlineCreatedAt ?? null,
+    sale_date: params.saleDate ?? null,
     items: params.items.map((item) => ({
       variant_id: item.variantId,
       quantity: item.quantity,
@@ -484,5 +488,23 @@ export async function updateQuotationStatus(
     .from('quotations')
     .update({ status })
     .eq('id', quotationId);
+  if (error) throw error;
+}
+
+export async function fetchNeedsReviewSales(shopId: string): Promise<SaleRow[]> {
+  const { data, error } = await requireClient()
+    .from('sales')
+    .select('*')
+    .eq('shop_id', shopId)
+    .eq('needs_review', true)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) throw error;
+  return (data ?? []) as SaleRow[];
+}
+
+export async function markSaleReviewedRpc(saleId: string): Promise<void> {
+  const { error } = await requireClient().rpc('mark_sale_reviewed', { p_sale_id: saleId });
   if (error) throw error;
 }

@@ -505,6 +505,53 @@ CREATE TRIGGER stock_transfers_audit
   AFTER INSERT OR UPDATE OR DELETE ON public.stock_transfers FOR EACH ROW EXECUTE FUNCTION public.write_audit_log();
 
 -- ----------------------------------------------------------------------------
+-- 3.5 Business Date Validation Helper (lives in `private` schema)
+--   - Nobody (including owner) may set a future business date (Asia/Dhaka).
+--   - Owner (aal2) may set today or past dates.
+--   - Cashiers & managers may ONLY set today's Asia/Dhaka date, except
+--     validated offline-synced sales which may keep an offline date <= 3 days old.
+-- ----------------------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION private.validate_business_date(
+  p_input_date date,
+  p_allow_offline_3d boolean DEFAULT false
+)
+RETURNS date
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_today date := (now() AT TIME ZONE 'Asia/Dhaka')::date;
+  v_date date := COALESCE(p_input_date, v_today);
+BEGIN
+  IF v_date > v_today THEN
+    RAISE EXCEPTION 'Future business dates are not allowed (today is %)', v_today;
+  END IF;
+
+  IF private.is_owner_aal2() THEN
+    RETURN v_date;
+  END IF;
+
+  IF p_allow_offline_3d THEN
+    IF v_date < (v_today - 3) THEN
+      RAISE EXCEPTION 'Offline sale date cannot be older than 3 days (today is %)', v_today;
+    END IF;
+    RETURN v_date;
+  END IF;
+
+  IF v_date <> v_today THEN
+    RAISE EXCEPTION 'Only today''s date (%) is allowed for staff; only the owner can backdate entries', v_today;
+  END IF;
+
+  RETURN v_date;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION private.validate_business_date(date, boolean) FROM PUBLIC, anon, authenticated;
+
+-- ----------------------------------------------------------------------------
 -- 4. Atomic Server-Side RPCs (All Money & Stock Calculated in PostgreSQL)
 -- ----------------------------------------------------------------------------
 
@@ -543,10 +590,7 @@ BEGIN
     RAISE EXCEPTION 'Add at least one item to the purchase order';
   END IF;
 
-  v_order_date := COALESCE(
-    NULLIF(p_payload ->> 'order_date', '')::date,
-    (now() AT TIME ZONE 'Asia/Dhaka')::date
-  );
+  v_order_date := private.validate_business_date(NULLIF(p_payload ->> 'order_date', '')::date, false);
   v_expected_date := NULLIF(p_payload ->> 'expected_date', '')::date;
   v_po_number := private.next_shop_doc_number(v_shop_id, 'purchase_order', 'PO');
 
@@ -679,9 +723,9 @@ BEGIN
     END IF;
   END IF;
 
-  v_purchase_date := COALESCE(
+  v_purchase_date := private.validate_business_date(
     NULLIF(p_payload ->> 'purchase_date', '')::date,
-    (now() AT TIME ZONE 'Asia/Dhaka')::date
+    false
   );
   v_paid := COALESCE(NULLIF(p_payload ->> 'paid_amount', '')::numeric(14, 2), 0.00);
   v_payment_method := COALESCE(NULLIF(p_payload ->> 'payment_method', ''), 'cash');
@@ -894,7 +938,7 @@ BEGIN
     RAISE EXCEPTION 'Payment exceeds supplier balance (due: %, requested: %)', v_balance, v_pay_amount;
   END IF;
 
-  v_pay_date := COALESCE(p_payment_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_pay_date := private.validate_business_date(p_payment_date, false);
 
   INSERT INTO public.supplier_payments (
     shop_id, supplier_id, purchase_id, payment_date, amount, payment_method, reference_no, note, created_by
@@ -1041,7 +1085,7 @@ BEGIN
   END IF;
 
   v_total := round(v_qty * v_cost, 2);
-  v_date := COALESCE(p_return_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_return_date, false);
   v_return_number := private.next_shop_doc_number(p_shop_id, 'purchase_return', 'PR');
 
   INSERT INTO public.purchase_returns (
@@ -1123,7 +1167,7 @@ BEGIN
   END IF;
 
   v_total_cost := round(v_qty * v_unit_cost, 2);
-  v_date := COALESCE(p_damage_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_damage_date, false);
 
   INSERT INTO public.damages (
     shop_id, variant_id, quantity, unit_cost, total_cost, reason, damage_date, created_by
@@ -1270,7 +1314,7 @@ BEGIN
     RAISE EXCEPTION 'Add at least one item to transfer';
   END IF;
 
-  v_date := COALESCE(p_transfer_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_transfer_date, false);
   v_transfer_number := private.next_shop_doc_number(p_from_shop_id, 'stock_transfer', 'TRF');
 
   INSERT INTO public.stock_transfers (

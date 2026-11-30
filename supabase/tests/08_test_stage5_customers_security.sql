@@ -89,7 +89,16 @@ BEGIN
   SELECT id INTO v_inst_id FROM public.installments WHERE plan_id = v_plan_id AND installment_no = 1;
   PERFORM public.pay_installment(v_shop_a, v_inst_id, 400, 'cash');
 
-  -- 4. Cashier security checks: CANNOT edit whatsapp_templates, CANNOT create EMI plan, CANNOT delete customer
+  -- 3b. Owner aal2 CAN backdate customer payment, CANNOT set future date
+  PERFORM public.collect_customer_payment(v_shop_a, v_cust_id, 50, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 2));
+  v_blocked := false;
+  BEGIN
+    PERFORM public.collect_customer_payment(v_shop_a, v_cust_id, 50, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Owner was allowed to set a future payment date!'; END IF;
+
+  -- 4. Cashier security checks: CANNOT edit whatsapp_templates, CANNOT create EMI plan, CANNOT delete customer, CANNOT backdate/future-date payments
   PERFORM set_config('request.jwt.claim.sub', v_cashier_id::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_cashier_id::text, 'role', 'authenticated', 'aal', 'aal1')::text, true);
 
@@ -112,6 +121,21 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Cashier deleted customer!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    PERFORM public.collect_customer_payment(v_shop_a, v_cust_id, 50, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date - 1));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Cashier was allowed to backdate customer payment!'; END IF;
+
+  v_blocked := false;
+  BEGIN
+    SELECT id INTO v_inst_id FROM public.installments WHERE plan_id = v_plan_id AND installment_no = 2;
+    PERFORM public.pay_installment(v_shop_a, v_inst_id, 100, 'cash', ((now() AT TIME ZONE 'Asia/Dhaka')::date + 1));
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'SECURITY FAILURE: Cashier was allowed to future-date installment payment!'; END IF;
 
   -- 5. Owner at aal1 sees 0 whatsapp_templates & installment_plans
   PERFORM set_config('request.jwt.claim.sub', v_owner_id::text, true);

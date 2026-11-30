@@ -81,4 +81,36 @@ describe('mapDatabaseError', () => {
       mapDatabaseError(new Error('This purchase order has already been received'), i18n.t),
     ).toBe('This purchase order has already been received.');
   });
+
+  it('maps backdating, future date, closed-day, and offline timestamp errors cleanly', async () => {
+    await i18n.changeLanguage('en');
+    expect(
+      mapDatabaseError(
+        new Error('Future business dates are not allowed (today is 2026-11-30)'),
+        i18n.t,
+      ),
+    ).toBe("Future dates are not allowed. Choose today's date or earlier.");
+
+    expect(
+      mapDatabaseError(
+        new Error(
+          "Only today's date (2026-11-30) is allowed for staff; only the owner can backdate entries",
+        ),
+        i18n.t,
+      ),
+    ).toBe("Only today's date is allowed for staff. Only the owner can backdate entries.");
+
+    expect(
+      mapDatabaseError(
+        new Error(
+          'Cannot post transactions on 2026-01-15 because daily cash closing is already closed. Owner must reopen the day first.',
+        ),
+        i18n.t,
+      ),
+    ).toBe('Daily cash for this date is already closed. Only the owner can reopen it.');
+
+    expect(
+      mapDatabaseError(new Error('Offline sync timestamp cannot be older than 3 days'), i18n.t),
+    ).toBe('Offline sale timestamp is invalid or older than 3 days.');
+  });
 });

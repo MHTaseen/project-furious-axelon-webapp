@@ -2097,6 +2097,10 @@ export type Database = {
         Args: { p_payload: Json };
         Returns: string;
       };
+      mark_sale_reviewed: {
+        Args: { p_sale_id: string };
+        Returns: undefined;
+      };
       collect_customer_payment: {
         Args: {
           p_shop_id: string;

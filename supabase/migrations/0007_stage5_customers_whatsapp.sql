@@ -289,7 +289,7 @@ BEGIN
     END IF;
   END IF;
 
-  v_date := COALESCE(p_payment_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_payment_date, false);
   v_receipt := private.next_shop_doc_number(p_shop_id, 'customer_payment', 'RCP');
 
   INSERT INTO public.customer_payments (
@@ -343,9 +343,9 @@ BEGIN
   v_down := round(COALESCE((p_payload ->> 'down_payment')::numeric, 0), 2);
   v_num := COALESCE((p_payload ->> 'num_installments')::integer, 0);
   v_freq := COALESCE(NULLIF(p_payload ->> 'frequency', ''), 'monthly');
-  v_start := COALESCE(
+  v_start := private.validate_business_date(
     NULLIF(p_payload ->> 'start_date', '')::date,
-    (now() AT TIME ZONE 'Asia/Dhaka')::date
+    false
   );
 
   IF v_shop_id IS NULL OR v_customer_id IS NULL THEN
@@ -460,7 +460,7 @@ BEGIN
 
   SELECT * INTO v_plan FROM public.installment_plans WHERE id = v_inst.plan_id FOR UPDATE;
 
-  v_date := COALESCE(p_payment_date, (now() AT TIME ZONE 'Asia/Dhaka')::date);
+  v_date := private.validate_business_date(p_payment_date, false);
   v_new_paid := round(v_inst.amount_paid + v_pay, 2);
   v_new_status := CASE WHEN v_new_paid >= v_inst.amount_due THEN 'paid' ELSE 'partial' END;
 
