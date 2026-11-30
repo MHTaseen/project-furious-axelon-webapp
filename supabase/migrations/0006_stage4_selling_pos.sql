@@ -1018,12 +1018,12 @@ BEGIN
     IF v_role = 'cashier' THEN
       v_max_disc_pct := COALESCE(v_settings.cashier_max_discount_percent, 5.00);
       IF v_effective_disc_pct > v_max_disc_pct + 0.01 THEN
-        RAISE EXCEPTION 'Discount exceeds your role limit (max: %%)', v_max_disc_pct;
+        RAISE EXCEPTION 'Discount exceeds your role limit (max: %)', v_max_disc_pct || '%';
       END IF;
     ELSIF v_role = 'manager' THEN
       v_max_disc_pct := COALESCE(v_settings.manager_max_discount_percent, 15.00);
       IF v_effective_disc_pct > v_max_disc_pct + 0.01 THEN
-        RAISE EXCEPTION 'Discount exceeds your role limit (max: %%)', v_max_disc_pct;
+        RAISE EXCEPTION 'Discount exceeds your role limit (max: %)', v_max_disc_pct || '%';
       END IF;
     END IF;
   END IF;
