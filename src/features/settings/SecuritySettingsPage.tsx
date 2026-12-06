@@ -52,6 +52,7 @@ import {
 } from '@/features/settings/api';
 import { formatAuditLogDescription, prepareAuditLogEntries } from '@/features/settings/auditFormat';
 import { ListsAndTemplatesTab } from '@/features/settings/components/ListsAndTemplatesTab';
+import { OwnerAccountCard } from '@/features/settings/components/OwnerAccountCard';
 import {
   downloadFullBackupExcel,
   downloadFullBackupJson,
@@ -734,6 +735,8 @@ export function SecuritySettingsPage() {
 
           {isOwner ? (
             <>
+              <OwnerAccountCard />
+
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">

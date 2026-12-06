@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { LoginPage } from '@/features/auth/components/LoginPage';
 import { MfaGatePage } from '@/features/auth/components/MfaGatePage';
+import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage';
 
 const ProductsPage = React.lazy(() =>
   import('@/features/products/ProductsPage').then((m) => ({
@@ -82,7 +83,8 @@ function LoadingScreen() {
 }
 
 export function AppRoutes() {
-  const { loading, session, profile, needsMfaSetup, needsMfaVerify } = useAuth();
+  const { loading, session, profile, needsMfaSetup, needsMfaVerify, isPasswordRecovery } =
+    useAuth();
   const location = useLocation();
 
   // Public Online Catalog (/catalog/:slug) is accessible without logging in
@@ -99,6 +101,18 @@ export function AppRoutes() {
 
   if (loading) {
     return <LoadingScreen />;
+  }
+
+  // Password recovery route (/reset-password or active PASSWORD_RECOVERY session)
+  const inRecoveryFlow = isPasswordRecovery || location.pathname === '/reset-password';
+  if (inRecoveryFlow) {
+    if (!session || !profile) {
+      return <ResetPasswordPage invalidLink />;
+    }
+    if (needsMfaSetup || needsMfaVerify) {
+      return <MfaGatePage recoveryMode />;
+    }
+    return <ResetPasswordPage />;
   }
 
   if (!session || !profile) {

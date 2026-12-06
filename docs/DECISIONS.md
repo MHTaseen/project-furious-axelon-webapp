@@ -326,6 +326,20 @@ This document records architectural, tooling, security, and implementation decis
   - Deactivated units, custom fields, expense categories, and WhatsApp templates are hidden from new entries while historical records remain intact and editable.
   - Expected Supabase Security Advisor count after `0015`: **0 errors, 49 expected warnings** (1 Pro-only leaked password + 48 intentional `public` RPCs).
 
+---
+
+## Owner Account Self-Service (Change Email & Forgot/Reset Password)
+
+### D-034: Native Supabase Auth Owner Email Change & MFA-Aware Password Recovery
+
+- **Context:** The store owner ("admin") needs to be able to change their login email and reset their password if forgotten, without weakening MFA (`aal2`) or adding unnecessary privileged endpoints.
+- **Decision:**
+  - Enabled `detectSessionInUrl: true` in `src/lib/supabase.ts` and added URL callback / `PASSWORD_RECOVERY` / `token_hash` handling in `AuthProvider.tsx` (also refreshing `fa_session_started_at` on recovery so stale 12h timestamps never drop a fresh recovery session).
+  - Added a **Forgot password?** flow on `LoginPage.tsx` (Turnstile-protected, rejects `@staff.internal`, neutral anti-enumeration notice, redirects to `/reset-password`).
+  - Added `ResetPasswordPage.tsx` and MFA-aware routing in `AppRoutes.tsx`: when the owner opens the recovery link, they verify their TOTP 2FA code first (`MfaGatePage recoveryMode`) to reach `aal2`, then set a new strong password via `supabase.auth.updateUser({ password })`.
+  - Added `OwnerAccountCard.tsx` (owner-only in `SecuritySettingsPage.tsx`) allowing the owner to change their login email via `supabase.auth.updateUser({ email }, { emailRedirectTo })` (with pending confirmation banner & `@staff.internal` guard) and update their password directly while logged in.
+  - Zero new database migrations or Edge Functions needed; requires `https://furious-axelon.vercel.app/**` (and `http://localhost:5173/**` for local dev) in **Supabase Dashboard → Authentication → URL Configuration → Redirect URLs**.
+
 ### D-009: Immediate Session Revocation on Staff Deactivation / Password Reset
 
 - **Context:** Section 5.1 rule 7 requires deactivated staff to be signed out immediately and blocked from logging in.

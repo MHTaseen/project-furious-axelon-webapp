@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   appPinSchema,
+  changeOwnerEmailSchema,
   createStaffSchema,
+  forgotPasswordSchema,
   generateStrongPassword,
   mfaCodeSchema,
+  resetPasswordSchema,
   resolveLoginEmail,
   strongPasswordSchema,
 } from '@/features/auth/schemas';
@@ -89,5 +92,45 @@ describe('mfaCodeSchema and appPinSchema', () => {
     expect(appPinSchema.safeParse({ pin: '123456' }).success).toBe(true);
     expect(appPinSchema.safeParse({ pin: '123' }).success).toBe(false);
     expect(appPinSchema.safeParse({ pin: '1234567' }).success).toBe(false);
+  });
+});
+
+describe('owner email change & password reset schemas', () => {
+  it('accepts valid real emails and rejects @staff.internal addresses', () => {
+    const ok = forgotPasswordSchema.safeParse({ email: '  Owner.New@Example.COM ' });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data.email).toBe('owner.new@example.com');
+    }
+
+    expect(forgotPasswordSchema.safeParse({ email: 'rahim@staff.internal' }).success).toBe(false);
+    expect(changeOwnerEmailSchema.safeParse({ new_email: 'cashier@staff.internal' }).success).toBe(
+      false,
+    );
+    expect(changeOwnerEmailSchema.safeParse({ new_email: 'not-an-email' }).success).toBe(false);
+    expect(changeOwnerEmailSchema.safeParse({ new_email: 'admin@shop.bd' }).success).toBe(true);
+  });
+
+  it('requires strong matching passwords on resetPasswordSchema', () => {
+    expect(
+      resetPasswordSchema.safeParse({
+        new_password: 'StrongPass!2026',
+        confirm_password: 'StrongPass!2026',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      resetPasswordSchema.safeParse({
+        new_password: 'StrongPass!2026',
+        confirm_password: 'DifferentPass!2026',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      resetPasswordSchema.safeParse({
+        new_password: 'weak',
+        confirm_password: 'weak',
+      }).success,
+    ).toBe(false);
   });
 });

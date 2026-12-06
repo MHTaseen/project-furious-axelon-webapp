@@ -23,7 +23,7 @@ interface EnrolledFactorState {
  * Forces the owner to enroll TOTP 2FA on first login and verify 2FA (aal2)
  * on every new session before accessing the store.
  */
-export function MfaGatePage() {
+export function MfaGatePage({ recoveryMode = false }: { recoveryMode?: boolean }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const { needsMfaSetup, refreshAuth, signOut } = useAuth();
@@ -143,7 +143,11 @@ export function MfaGatePage() {
           </div>
           <CardTitle>{needsMfaSetup ? t('mfa.setupTitle') : t('mfa.verifyTitle')}</CardTitle>
           <CardDescription>
-            {needsMfaSetup ? t('mfa.setupDescription') : t('mfa.verifyDescription')}
+            {needsMfaSetup
+              ? t('mfa.setupDescription')
+              : recoveryMode
+                ? t('mfa.verifyRecoveryDescription')
+                : t('mfa.verifyDescription')}
           </CardDescription>
         </CardHeader>
 

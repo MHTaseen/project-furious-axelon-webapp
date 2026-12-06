@@ -32,6 +32,40 @@ export const loginSchema = z.object({
 
 export type LoginFormValues = z.infer<typeof loginSchema>;
 
+export const ownerEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email('Enter a valid email address')
+  .refine(
+    (val) => !val.endsWith(`@${STAFF_INTERNAL_DOMAIN}`),
+    'Enter a real email address (staff usernames cannot receive email)',
+  );
+
+export const forgotPasswordSchema = z.object({
+  email: ownerEmailSchema,
+});
+
+export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
+
+export const changeOwnerEmailSchema = z.object({
+  new_email: ownerEmailSchema,
+});
+
+export type ChangeOwnerEmailFormValues = z.infer<typeof changeOwnerEmailSchema>;
+
+export const resetPasswordSchema = z
+  .object({
+    new_password: strongPasswordSchema,
+    confirm_password: z.string().min(1, 'Confirm your new password'),
+  })
+  .refine((val) => val.new_password === val.confirm_password, {
+    message: 'Passwords do not match',
+    path: ['confirm_password'],
+  });
+
+export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
+
 export const mfaCodeSchema = z.object({
   code: z
     .string()

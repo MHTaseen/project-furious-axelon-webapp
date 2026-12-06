@@ -114,5 +114,15 @@ test.describe('Furious Axelon E2E & responsive verification', () => {
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
       await assertNoHorizontalOverflowOrClippedButtons(page);
     }
+
+    // Check Forgot Password flow & /reset-password fallback at 360px
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Forgot password?' }).click();
+    await expect(page.getByRole('button', { name: 'Send Reset Link' })).toBeVisible();
+    await assertNoHorizontalOverflowOrClippedButtons(page);
+
+    await page.goto('/reset-password');
+    await expect(page.getByRole('button', { name: 'Back to Sign in' })).toBeVisible();
+    await assertNoHorizontalOverflowOrClippedButtons(page);
   });
 });

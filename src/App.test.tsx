@@ -50,4 +50,17 @@ describe('Stage 1 Login Gate & Core Controls', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to light mode' }));
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
+
+  it('opens the owner forgot password screen and returns to sign in', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByText('Reset Owner Password')).toBeInTheDocument();
+    expect(screen.getByLabelText('Owner Email Address')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send Reset Link' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back to Sign in' }));
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
 });

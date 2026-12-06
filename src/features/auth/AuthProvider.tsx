@@ -7,6 +7,7 @@ import { getSupabaseClient } from '@/lib/supabase';
 
 export const SESSION_STARTED_KEY = 'fa_session_started_at';
 export const ACTIVE_SHOP_KEY = 'fa_active_shop_id';
+export const PASSWORD_RECOVERY_KEY = 'fa_password_recovery';
 export const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes inactivity auto-lock
 export const MAX_SESSION_MS = 12 * 60 * 60 * 1000; // 12 hours full sign-out
 
@@ -25,6 +26,10 @@ export interface AuthContextValue {
   isConfigured: boolean;
   needsMfaSetup: boolean;
   needsMfaVerify: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
+  emailChangeConfirmed: boolean;
+  clearEmailChangeConfirmed: () => void;
   deactivatedReason: boolean;
   clearDeactivatedReason: () => void;
   refreshAuth: () => Promise<void>;
@@ -37,6 +42,43 @@ export interface AuthContextValue {
 }
 
 const AuthContext = React.createContext<AuthContextValue | undefined>(undefined);
+
+function readPasswordRecoveryFlag(): boolean {
+  try {
+    if (window.sessionStorage.getItem(PASSWORD_RECOVERY_KEY) === '1') {
+      return true;
+    }
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
+    return hashParams.get('type') === 'recovery' || searchParams.get('type') === 'recovery';
+  } catch {
+    return false;
+  }
+}
+
+function writePasswordRecoveryFlag(active: boolean): void {
+  try {
+    if (active) {
+      window.sessionStorage.setItem(PASSWORD_RECOVERY_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(PASSWORD_RECOVERY_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function detectEmailChangeCallback(): boolean {
+  try {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
+    const type = hashParams.get('type') ?? searchParams.get('type');
+    const message = hashParams.get('message') ?? '';
+    return type === 'email_change' || /email.*confirm|confirm.*email/i.test(message);
+  } catch {
+    return false;
+  }
+}
 
 function readSessionStartedAt(): number | null {
   try {
@@ -79,6 +121,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLocked, setIsLocked] = React.useState(false);
   const [loading, setLoading] = React.useState(() => supabase !== null);
   const [deactivatedReason, setDeactivatedReason] = React.useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = React.useState<boolean>(() =>
+    readPasswordRecoveryFlag(),
+  );
+  const [emailChangeConfirmed, setEmailChangeConfirmed] = React.useState<boolean>(() =>
+    detectEmailChangeCallback(),
+  );
 
   const lastActivityRef = React.useRef<number>(0);
 
@@ -90,6 +138,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setHasPin(false);
     setPinLockedOut(false);
     setIsLocked(false);
+    setIsPasswordRecovery(false);
+    writePasswordRecoveryFlag(false);
     clearLocalSessionData();
     void wipeOfflineDatabase();
     queryClient.clear();
@@ -193,16 +243,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let mounted = true;
-    void supabase.auth.getSession().then(({ data }) => {
+
+    const initSession = async () => {
+      // Support optional `token_hash` email links (recovery or email_change)
+      try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const tokenHash = searchParams.get('token_hash');
+        const linkType = searchParams.get('type');
+        if (tokenHash && (linkType === 'recovery' || linkType === 'email_change')) {
+          if (linkType === 'recovery') {
+            writeSessionStartedAt(Date.now());
+            writePasswordRecoveryFlag(true);
+            if (mounted) setIsPasswordRecovery(true);
+          } else {
+            if (mounted) setEmailChangeConfirmed(true);
+          }
+          await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: linkType,
+          });
+          // Clean token_hash from the browser URL
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } else if (readPasswordRecoveryFlag()) {
+          // Ensure a stale 12h login timestamp never kills a fresh password recovery session
+          writeSessionStartedAt(Date.now());
+          writePasswordRecoveryFlag(true);
+          if (mounted) setIsPasswordRecovery(true);
+        }
+      } catch {
+        // Fallback to standard getSession() handling
+      }
+
+      const { data } = await supabase.auth.getSession();
       if (mounted) {
         void loadAccountDetails(data.session);
       }
-    });
+    };
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (mounted) {
-        void loadAccountDetails(nextSession);
+    void initSession();
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        writeSessionStartedAt(Date.now());
+        writePasswordRecoveryFlag(true);
+        setIsPasswordRecovery(true);
       }
+      void loadAccountDetails(nextSession);
     });
 
     return () => {
@@ -303,6 +390,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setDeactivatedReason(false);
   }, []);
 
+  const clearPasswordRecovery = React.useCallback(() => {
+    writePasswordRecoveryFlag(false);
+    setIsPasswordRecovery(false);
+  }, []);
+
+  const clearEmailChangeConfirmed = React.useCallback(() => {
+    setEmailChangeConfirmed(false);
+  }, []);
+
   const isOwner = profile?.role === 'owner';
   const needsMfaSetup = Boolean(session && isOwner && !hasVerifiedTotp);
   const needsMfaVerify = Boolean(session && isOwner && hasVerifiedTotp && aal !== 'aal2');
@@ -321,6 +417,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isConfigured: supabase !== null,
       needsMfaSetup,
       needsMfaVerify,
+      isPasswordRecovery,
+      clearPasswordRecovery,
+      emailChangeConfirmed,
+      clearEmailChangeConfirmed,
       deactivatedReason,
       clearDeactivatedReason,
       refreshAuth,
@@ -343,6 +443,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       supabase,
       needsMfaSetup,
       needsMfaVerify,
+      isPasswordRecovery,
+      clearPasswordRecovery,
+      emailChangeConfirmed,
+      clearEmailChangeConfirmed,
       deactivatedReason,
       clearDeactivatedReason,
       refreshAuth,
