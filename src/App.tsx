@@ -1,23 +1,25 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   BarChart3,
+  ClipboardList,
   Eye,
   EyeOff,
+  FileText,
   Globe,
   LogOut,
   Moon,
   Package,
   Pencil,
   Plus,
-  Ruler,
-  Search,
   Settings,
+  ShoppingCart,
   Sun,
-  Tag,
   Trash2,
+  Truck,
   User,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 
 interface AdminAccount {
@@ -37,7 +39,7 @@ interface StaffAccount {
   createdAt: string;
 }
 
-interface ProductField {
+interface CustomField {
   id: string;
   name: string;
   value: string;
@@ -45,7 +47,23 @@ interface ProductField {
 
 interface Product {
   id: string;
-  fields: ProductField[];
+  productName: string;
+  quantity: string;
+  size: string;
+  color: string;
+  price: string;
+  extraFields: CustomField[];
+  dealerId?: string;
+  dealerName?: string;
+  createdAt: string;
+}
+
+interface Dealer {
+  id: string;
+  dealerName: string;
+  phoneNumber: string;
+  company: string;
+  extraFields: CustomField[];
   createdAt: string;
 }
 
@@ -61,21 +79,9 @@ const ACCOUNT_STORAGE_KEY = 'furious_admin_account';
 const AUTH_STORAGE_KEY = 'furious_admin_session';
 const STAFF_STORAGE_KEY = 'furious_staff_accounts';
 const PRODUCTS_STORAGE_KEY = 'furious_products';
-const CATEGORIES_STORAGE_KEY = 'furious_categories';
-const SIZES_STORAGE_KEY = 'furious_sizes';
+const DEALERS_STORAGE_KEY = 'furious_dealers';
 
-function loadStringList(key: string): string[] {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function createEmptyField(): ProductField {
+function createEmptyField(): CustomField {
   return {
     id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
     name: '',
@@ -83,19 +89,19 @@ function createEmptyField(): ProductField {
   };
 }
 
-function formatFirstCap(value: string): string {
+function sanitizeNumericOrHyphen(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) return '';
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+  if (/^-+$/.test(trimmed)) return '-';
+  return value.replace(/[^0-9]/g, '');
 }
 
-function formatFieldValue(fieldName: string, value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  if (fieldName.trim().toLowerCase() === 'size') {
-    return trimmed.toUpperCase();
-  }
-  return formatFirstCap(trimmed);
+function isValidNumericOrHyphen(value: string): boolean {
+  return value === '-' || /^[0-9]+$/.test(value);
+}
+
+function formatExcelCell(value: string | undefined): string {
+  const trimmed = (value ?? '').trim();
+  return trimmed ? trimmed : '-';
 }
 
 function loadProducts(): Product[] {
@@ -103,7 +109,60 @@ function loadProducts(): Product[] {
     const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Product[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const migrated: Product[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.productName === 'string') {
+        migrated.push({
+          id: typeof record.id === 'string' ? record.id : String(Date.now()),
+          productName: record.productName,
+          quantity: typeof record.quantity === 'string' ? record.quantity : '',
+          size: typeof record.size === 'string' ? record.size : '',
+          color: typeof record.color === 'string' ? record.color : '',
+          price: typeof record.price === 'string' ? record.price : '',
+          extraFields: Array.isArray(record.extraFields)
+            ? (record.extraFields as CustomField[])
+            : [],
+          dealerId: typeof record.dealerId === 'string' ? record.dealerId : undefined,
+          dealerName: typeof record.dealerName === 'string' ? record.dealerName : undefined,
+          createdAt:
+            typeof record.createdAt === 'string' ? record.createdAt : new Date().toISOString(),
+        });
+      } else if (Array.isArray(record.fields)) {
+        const legacyFields = record.fields as CustomField[];
+        const getLegacy = (key: string) =>
+          legacyFields.find((f) => f.name.trim().toLowerCase() === key)?.value ?? '';
+        const reserved = new Set(['name', 'product name', 'in stock', 'quantity', 'size', 'color', 'price']);
+        const extras = legacyFields.filter(
+          (f) => !reserved.has(f.name.trim().toLowerCase())
+        );
+        migrated.push({
+          id: typeof record.id === 'string' ? record.id : String(Date.now()),
+          productName: getLegacy('product name') || getLegacy('name'),
+          quantity: sanitizeNumericOrHyphen(getLegacy('quantity') || getLegacy('in stock')),
+          size: getLegacy('size'),
+          color: getLegacy('color'),
+          price: getLegacy('price'),
+          extraFields: extras,
+          createdAt:
+            typeof record.createdAt === 'string' ? record.createdAt : new Date().toISOString(),
+        });
+      }
+    }
+    return migrated;
+  } catch {
+    return [];
+  }
+}
+
+function loadDealers(): Dealer[] {
+  try {
+    const raw = localStorage.getItem(DEALERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Dealer[]) : [];
   } catch {
     return [];
   }
@@ -144,10 +203,7 @@ export default function App() {
   const [adminAccount, setAdminAccount] = useState<AdminAccount>(loadAdminAccount);
   const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>(loadStaffAccounts);
   const [products, setProducts] = useState<Product[]>(loadProducts);
-  const [categories, setCategories] = useState<string[]>(() =>
-    loadStringList(CATEGORIES_STORAGE_KEY)
-  );
-  const [sizes, setSizes] = useState<string[]>(() => loadStringList(SIZES_STORAGE_KEY));
+  const [dealers, setDealers] = useState<Dealer[]>(loadDealers);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(AUTH_STORAGE_KEY);
@@ -161,34 +217,60 @@ export default function App() {
 
   // Navigation state
   const [activePage, setActivePage] = useState<
-    'home' | 'analytics' | 'products' | 'staff' | 'settings'
+    'home' | 'analytics' | 'products' | 'purchase' | 'staff' | 'settings'
   >('home');
-  const [activeProductsTab, setActiveProductsTab] = useState<
-    'add-products' | 'all-products' | 'edit-product' | 'category' | 'size' | null
-  >(null);
-  const [categoryAction, setCategoryAction] = useState<'add' | 'edit' | 'delete' | null>(null);
-  const [newCategoryInput, setNewCategoryInput] = useState('');
-  const [editingCategoryIndex, setEditingCategoryIndex] = useState<number | null>(null);
-  const [editingCategoryValue, setEditingCategoryValue] = useState('');
-  const [categoryError, setCategoryError] = useState('');
+  const [activePurchaseTab, setActivePurchaseTab] = useState<'purchase-form' | 'dealer' | null>(
+    null
+  );
+  const [dealerAction, setDealerAction] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const [dealerName, setDealerName] = useState('');
+  const [dealerPhone, setDealerPhone] = useState('');
+  const [dealerCompany, setDealerCompany] = useState('');
+  const [dealerExtraFields, setDealerExtraFields] = useState<CustomField[]>([]);
+  const [dealerError, setDealerError] = useState('');
+  const [dealerMessage, setDealerMessage] = useState('');
+  const [editingDealerId, setEditingDealerId] = useState<string | null>(null);
+  const [editDealerName, setEditDealerName] = useState('');
+  const [editDealerPhone, setEditDealerPhone] = useState('');
+  const [editDealerCompany, setEditDealerCompany] = useState('');
+  const [editDealerExtraFields, setEditDealerExtraFields] = useState<CustomField[]>([]);
+  const [editDealerError, setEditDealerError] = useState('');
 
-  const [sizeAction, setSizeAction] = useState<'add' | 'edit' | 'delete' | null>(null);
-  const [newSizeInput, setNewSizeInput] = useState('');
-  const [editingSizeIndex, setEditingSizeIndex] = useState<number | null>(null);
-  const [editingSizeValue, setEditingSizeValue] = useState('');
-  const [sizeError, setSizeError] = useState('');
-  const [productSearchInput, setProductSearchInput] = useState('');
-  const [productSearchQuery, setProductSearchQuery] = useState('');
-  const [mandatoryName, setMandatoryName] = useState('');
-  const [mandatoryPrice, setMandatoryPrice] = useState('');
-  const [mandatorySize, setMandatorySize] = useState('');
-  const [mandatoryCategory, setMandatoryCategory] = useState('');
-  const [mandatoryInStock, setMandatoryInStock] = useState('');
-  const [productFields, setProductFields] = useState<ProductField[]>([]);
-  const [productError, setProductError] = useState('');
-  const [productMessage, setProductMessage] = useState('');
+  // Purchase Form — Section 1 (Dealer) state
+  const [purchaseDealerId, setPurchaseDealerId] = useState('');
+  const [purchaseDealerName, setPurchaseDealerName] = useState('');
+  const [purchaseDealerPhone, setPurchaseDealerPhone] = useState('');
+  const [purchaseDealerCompany, setPurchaseDealerCompany] = useState('');
+  const [purchaseDealerExtraFields, setPurchaseDealerExtraFields] = useState<CustomField[]>([]);
+  const [purchaseDealerError, setPurchaseDealerError] = useState('');
+  const [purchaseDealerMessage, setPurchaseDealerMessage] = useState('');
+
+  // Purchase Form — Section 2 (Product) state
+  const [purchaseProductId, setPurchaseProductId] = useState('');
+  const [purchaseProductName, setPurchaseProductName] = useState('');
+  const [purchaseProductQuantity, setPurchaseProductQuantity] = useState('');
+  const [purchaseProductSize, setPurchaseProductSize] = useState('');
+  const [purchaseProductColor, setPurchaseProductColor] = useState('');
+  const [purchaseProductPrice, setPurchaseProductPrice] = useState('');
+  const [purchaseProductExtraFields, setPurchaseProductExtraFields] = useState<CustomField[]>([]);
+  const [purchaseProductError, setPurchaseProductError] = useState('');
+  const [purchaseProductMessage, setPurchaseProductMessage] = useState('');
+  const [purchaseFormError, setPurchaseFormError] = useState('');
+  const [purchaseFormMessage, setPurchaseFormMessage] = useState('');
+
+  // Products page state
+  const [activeProductsTab, setActiveProductsTab] = useState<
+    'all-products' | 'to-be-purchased' | null
+  >(null);
+  const [allProductsAction, setAllProductsAction] = useState<'edit' | 'delete' | null>(null);
+  const [toBePurchasedAction, setToBePurchasedAction] = useState<'edit' | 'delete' | null>(null);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
-  const [editProductFields, setEditProductFields] = useState<ProductField[]>([]);
+  const [editProductName, setEditProductName] = useState('');
+  const [editProductQuantity, setEditProductQuantity] = useState('');
+  const [editProductSize, setEditProductSize] = useState('');
+  const [editProductColor, setEditProductColor] = useState('');
+  const [editProductPrice, setEditProductPrice] = useState('');
+  const [editProductExtraFields, setEditProductExtraFields] = useState<CustomField[]>([]);
   const [editProductError, setEditProductError] = useState('');
   const [activeSettingsTab, setActiveSettingsTab] = useState<'my-account' | null>(null);
   const [activeStaffTab, setActiveStaffTab] = useState<'create-staff' | null>(null);
@@ -228,6 +310,24 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
+  useEffect(() => {
+    if (!editingDealerId && !editingProductId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (editingDealerId) {
+          setEditingDealerId(null);
+          setEditDealerError('');
+        }
+        if (editingProductId) {
+          setEditingProductId(null);
+          setEditProductError('');
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [editingDealerId, editingProductId]);
+
   const handleSignIn = (e: FormEvent) => {
     e.preventDefault();
     const normalizedEmail = email.trim().toLowerCase();
@@ -246,6 +346,8 @@ export default function App() {
       );
       setIsAuthenticated(true);
       setActivePage('home');
+      setActivePurchaseTab(null);
+      setDealerAction(null);
       setActiveSettingsTab(null);
       setActiveStaffTab(null);
       setError('');
@@ -305,6 +407,8 @@ export default function App() {
     localStorage.removeItem(AUTH_STORAGE_KEY);
     setIsAuthenticated(false);
     setActivePage('home');
+    setActivePurchaseTab(null);
+    setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
     setAuthMode('signin');
@@ -316,6 +420,8 @@ export default function App() {
 
   const handleGoHome = () => {
     setActivePage('home');
+    setActivePurchaseTab(null);
+    setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
     setSaveMessage('');
@@ -326,6 +432,8 @@ export default function App() {
   const handleOpenAnalytics = () => {
     setActivePage('analytics');
     setActiveProductsTab(null);
+    setActivePurchaseTab(null);
+    setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
   };
@@ -333,186 +441,698 @@ export default function App() {
   const handleOpenProducts = () => {
     setActivePage('products');
     setActiveProductsTab(null);
-    setProductSearchInput('');
-    setProductSearchQuery('');
-    setProductError('');
-    setProductMessage('');
+    setAllProductsAction(null);
+    setToBePurchasedAction(null);
+    setActivePurchaseTab(null);
+    setDealerAction(null);
+    setEditingDealerId(null);
     setEditingProductId(null);
-    setEditProductFields([]);
     setEditProductError('');
-    setCategoryAction(null);
-    setNewCategoryInput('');
-    setEditingCategoryIndex(null);
-    setCategoryError('');
-    setSizeAction(null);
-    setNewSizeInput('');
-    setEditingSizeIndex(null);
-    setSizeError('');
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
   };
 
-  const handleProductSearch = (e: FormEvent) => {
-    e.preventDefault();
-    setProductSearchQuery(productSearchInput.trim());
+  const handleOpenPurchase = () => {
+    setActivePage('purchase');
+    setActivePurchaseTab(null);
+    setDealerAction(null);
+    setDealerName('');
+    setDealerPhone('');
+    setDealerCompany('');
+    setDealerExtraFields([]);
+    setDealerError('');
+    setDealerMessage('');
+    setEditingDealerId(null);
+    setEditDealerError('');
+    setEditingProductId(null);
+    setEditProductError('');
+    setPurchaseDealerError('');
+    setPurchaseDealerMessage('');
+    setPurchaseProductError('');
+    setPurchaseProductMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    setActiveProductsTab(null);
+    setActiveSettingsTab(null);
+    setActiveStaffTab(null);
   };
 
-  const handleOpenAddProductsTab = () => {
-    setMandatoryName('');
-    setMandatoryPrice('');
-    setMandatorySize('');
-    setMandatoryCategory('');
-    setMandatoryInStock('');
-    setProductFields([]);
-    setProductError('');
-    setProductMessage('');
-    setActiveProductsTab('add-products');
+  const handleOpenPurchaseFormTab = () => {
+    setActivePurchaseTab('purchase-form');
+    setDealerAction(null);
+    setEditingDealerId(null);
+    setPurchaseDealerError('');
+    setPurchaseDealerMessage('');
+    setPurchaseProductError('');
+    setPurchaseProductMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    if (purchaseDealerId) {
+      const latestDealer = dealers.find((d) => d.id === purchaseDealerId);
+      if (latestDealer) {
+        setPurchaseDealerName(latestDealer.dealerName);
+        setPurchaseDealerPhone(latestDealer.phoneNumber);
+        setPurchaseDealerCompany(latestDealer.company);
+        setPurchaseDealerExtraFields(latestDealer.extraFields.map((f) => ({ ...f })));
+      } else {
+        setPurchaseDealerId('');
+      }
+    }
+    if (purchaseProductId) {
+      const latestProduct = products.find((p) => p.id === purchaseProductId);
+      if (latestProduct) {
+        setPurchaseProductName(latestProduct.productName);
+        setPurchaseProductQuantity(latestProduct.quantity);
+        setPurchaseProductSize(latestProduct.size);
+        setPurchaseProductColor(latestProduct.color);
+        setPurchaseProductPrice(latestProduct.price);
+        setPurchaseProductExtraFields(latestProduct.extraFields.map((f) => ({ ...f })));
+      } else {
+        setPurchaseProductId('');
+      }
+    }
   };
 
-  const handleAddFieldRow = () => {
-    setProductFields((prev) => [...prev, createEmptyField()]);
-    setProductError('');
-    setProductMessage('');
-  };
-
-  const handleRemoveFieldRow = (id: string) => {
-    setProductFields((prev) => prev.filter((f) => f.id !== id));
-  };
-
-  const handleFieldChange = (id: string, key: 'name' | 'value', val: string) => {
-    setProductFields((prev) => prev.map((f) => (f.id === id ? { ...f, [key]: val } : f)));
-    setProductError('');
-    setProductMessage('');
-  };
-
-  const handleAddProduct = (e: FormEvent) => {
-    e.preventDefault();
-    if (
-      !mandatoryName.trim() ||
-      !mandatoryPrice.trim() ||
-      !mandatorySize.trim() ||
-      !mandatoryCategory.trim() ||
-      !mandatoryInStock.trim()
-    ) {
-      setProductError('Name, Price, Size, Category, and In Stock are required.');
-      setProductMessage('');
+  const handleSelectPurchaseDealer = (selectedId: string) => {
+    setPurchaseDealerError('');
+    setPurchaseDealerMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    if (!selectedId) {
+      setPurchaseDealerId('');
+      setPurchaseDealerName('');
+      setPurchaseDealerPhone('');
+      setPurchaseDealerCompany('');
+      setPurchaseDealerExtraFields([]);
       return;
     }
 
-    const baseId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
-    const mandatoryFields: ProductField[] = [
-      { id: `${baseId}-name`, name: 'Name', value: formatFieldValue('Name', mandatoryName) },
-      { id: `${baseId}-price`, name: 'Price', value: formatFieldValue('Price', mandatoryPrice) },
-      { id: `${baseId}-size`, name: 'Size', value: formatFieldValue('Size', mandatorySize) },
-      {
-        id: `${baseId}-category`,
-        name: 'Category',
-        value: formatFieldValue('Category', mandatoryCategory),
-      },
-      { id: `${baseId}-in-stock`, name: 'In Stock', value: mandatoryInStock.trim() },
-    ];
+    const found = dealers.find((d) => d.id === selectedId);
+    if (!found) return;
+    setPurchaseDealerId(found.id);
+    setPurchaseDealerName(found.dealerName);
+    setPurchaseDealerPhone(found.phoneNumber);
+    setPurchaseDealerCompany(found.company);
+    setPurchaseDealerExtraFields(found.extraFields.map((f) => ({ ...f })));
+  };
 
-    const extraFields = productFields
-      .map((f) => {
-        const cleanName = f.name.trim();
-        const formattedName = cleanName ? formatFirstCap(cleanName) : '';
-        return {
-          ...f,
-          name: formattedName,
-          value: formatFieldValue(formattedName, f.value),
-        };
-      })
+  const handleAddPurchaseDealerExtraField = () => {
+    setPurchaseDealerExtraFields((prev) => [...prev, createEmptyField()]);
+    setPurchaseDealerError('');
+    setPurchaseDealerMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleRemovePurchaseDealerExtraField = (id: string) => {
+    setPurchaseDealerExtraFields((prev) => prev.filter((f) => f.id !== id));
+    setPurchaseDealerError('');
+    setPurchaseDealerMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handlePurchaseDealerExtraFieldChange = (
+    id: string,
+    key: 'name' | 'value',
+    val: string
+  ) => {
+    setPurchaseDealerExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+    setPurchaseDealerError('');
+    setPurchaseDealerMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const upsertPurchaseDealer = (): { dealer: Dealer; isUpdate: boolean } | null => {
+    const cleanName = purchaseDealerName.trim();
+    const cleanPhone = purchaseDealerPhone.trim();
+    const cleanCompany = purchaseDealerCompany.trim();
+
+    if (!cleanName || !cleanPhone || !cleanCompany) {
+      setPurchaseDealerError('Dealer Name, Phone Number, and Company Name are required.');
+      setPurchaseDealerMessage('');
+      return null;
+    }
+
+    if (!isValidNumericOrHyphen(cleanPhone)) {
+      setPurchaseDealerError('Phone Number must contain numbers only (or "-" if none).');
+      setPurchaseDealerMessage('');
+      return null;
+    }
+
+    const cleanedExtraFields = purchaseDealerExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
       .filter((f) => f.name !== '' || f.value !== '');
 
-    const newProduct: Product = {
-      id: baseId,
-      fields: [...mandatoryFields, ...extraFields],
+    const existing = purchaseDealerId ? dealers.find((d) => d.id === purchaseDealerId) : undefined;
+
+    if (existing) {
+      const updatedDealer: Dealer = {
+        ...existing,
+        dealerName: cleanName,
+        phoneNumber: cleanPhone,
+        company: cleanCompany,
+        extraFields: cleanedExtraFields,
+      };
+      const next = dealers.map((d) => (d.id === existing.id ? updatedDealer : d));
+      setDealers(next);
+      localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+      setPurchaseDealerName(cleanName);
+      setPurchaseDealerPhone(cleanPhone);
+      setPurchaseDealerCompany(cleanCompany);
+      setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
+      setPurchaseDealerError('');
+      return { dealer: updatedDealer, isUpdate: true };
+    }
+
+    const newDealer: Dealer = {
+      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+      dealerName: cleanName,
+      phoneNumber: cleanPhone,
+      company: cleanCompany,
+      extraFields: cleanedExtraFields,
       createdAt: new Date().toISOString(),
     };
+    const next = [...dealers, newDealer];
+    setDealers(next);
+    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+    setPurchaseDealerId(newDealer.id);
+    setPurchaseDealerName(cleanName);
+    setPurchaseDealerPhone(cleanPhone);
+    setPurchaseDealerCompany(cleanCompany);
+    setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
+    setPurchaseDealerError('');
+    return { dealer: newDealer, isUpdate: false };
+  };
 
+  const handleSavePurchaseDealer = () => {
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    const result = upsertPurchaseDealer();
+    if (!result) return;
+    setPurchaseDealerMessage(
+      result.isUpdate
+        ? 'Dealer details updated in Dealer list.'
+        : 'Dealer created and saved to Dealer list.'
+    );
+  };
+
+  // Purchase Form — Section 2 (Product) handlers
+  const handleSelectPurchaseProduct = (selectedId: string) => {
+    setPurchaseProductError('');
+    setPurchaseProductMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    if (!selectedId) {
+      setPurchaseProductId('');
+      setPurchaseProductName('');
+      setPurchaseProductQuantity('');
+      setPurchaseProductSize('');
+      setPurchaseProductColor('');
+      setPurchaseProductPrice('');
+      setPurchaseProductExtraFields([]);
+      return;
+    }
+
+    const found = products.find((p) => p.id === selectedId);
+    if (!found) return;
+    setPurchaseProductId(found.id);
+    setPurchaseProductName(found.productName);
+    setPurchaseProductQuantity(found.quantity);
+    setPurchaseProductSize(found.size);
+    setPurchaseProductColor(found.color);
+    setPurchaseProductPrice(found.price);
+    setPurchaseProductExtraFields(found.extraFields.map((f) => ({ ...f })));
+  };
+
+  const handleAddPurchaseProductExtraField = () => {
+    setPurchaseProductExtraFields((prev) => [...prev, createEmptyField()]);
+    setPurchaseProductError('');
+    setPurchaseProductMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleRemovePurchaseProductExtraField = (id: string) => {
+    setPurchaseProductExtraFields((prev) => prev.filter((f) => f.id !== id));
+    setPurchaseProductError('');
+    setPurchaseProductMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handlePurchaseProductExtraFieldChange = (
+    id: string,
+    key: 'name' | 'value',
+    val: string
+  ) => {
+    setPurchaseProductExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+    setPurchaseProductError('');
+    setPurchaseProductMessage('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const upsertPurchaseProduct = (linkedDealer?: {
+    id: string;
+    dealerName: string;
+  }): { product: Product; isUpdate: boolean } | null => {
+    const cleanName = purchaseProductName.trim();
+    const cleanQuantity = purchaseProductQuantity.trim();
+    const cleanSize = purchaseProductSize.trim();
+    const cleanColor = purchaseProductColor.trim();
+    const cleanPrice = purchaseProductPrice.trim();
+
+    if (!cleanName || !cleanQuantity || !cleanSize || !cleanColor || !cleanPrice) {
+      setPurchaseProductError('Product Name, Quantity, Size, Color, and Price are required.');
+      setPurchaseProductMessage('');
+      return null;
+    }
+
+    if (!isValidNumericOrHyphen(cleanQuantity)) {
+      setPurchaseProductError('Quantity must contain numbers only (or "-" if none).');
+      setPurchaseProductMessage('');
+      return null;
+    }
+
+    const cleanedExtraFields = purchaseProductExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const existing = purchaseProductId
+      ? products.find((p) => p.id === purchaseProductId)
+      : undefined;
+
+    if (existing) {
+      const updatedProduct: Product = {
+        ...existing,
+        productName: cleanName,
+        quantity: cleanQuantity,
+        size: cleanSize,
+        color: cleanColor,
+        price: cleanPrice,
+        extraFields: cleanedExtraFields,
+        dealerId: linkedDealer ? linkedDealer.id : existing.dealerId,
+        dealerName: linkedDealer ? linkedDealer.dealerName : existing.dealerName,
+      };
+      const next = products.map((p) => (p.id === existing.id ? updatedProduct : p));
+      setProducts(next);
+      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
+      setPurchaseProductName(cleanName);
+      setPurchaseProductQuantity(cleanQuantity);
+      setPurchaseProductSize(cleanSize);
+      setPurchaseProductColor(cleanColor);
+      setPurchaseProductPrice(cleanPrice);
+      setPurchaseProductExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
+      setPurchaseProductError('');
+      return { product: updatedProduct, isUpdate: true };
+    }
+
+    const newProduct: Product = {
+      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+      productName: cleanName,
+      quantity: cleanQuantity,
+      size: cleanSize,
+      color: cleanColor,
+      price: cleanPrice,
+      extraFields: cleanedExtraFields,
+      dealerId: linkedDealer?.id,
+      dealerName: linkedDealer?.dealerName,
+      createdAt: new Date().toISOString(),
+    };
     const next = [...products, newProduct];
     setProducts(next);
     localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-    setMandatoryName('');
-    setMandatoryPrice('');
-    setMandatorySize('');
-    setMandatoryCategory('');
-    setMandatoryInStock('');
-    setProductFields([]);
-    setProductError('');
-    setProductMessage('Product added.');
+    setPurchaseProductId(newProduct.id);
+    setPurchaseProductName(cleanName);
+    setPurchaseProductQuantity(cleanQuantity);
+    setPurchaseProductSize(cleanSize);
+    setPurchaseProductColor(cleanColor);
+    setPurchaseProductPrice(cleanPrice);
+    setPurchaseProductExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
+    setPurchaseProductError('');
+    return { product: newProduct, isUpdate: false };
   };
 
-  const handleOpenEditProductTab = () => {
-    setEditingProductId(null);
-    setEditProductFields([]);
-    setEditProductError('');
-    setActiveProductsTab('edit-product');
+  const handleSavePurchaseProduct = () => {
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    const currentDealer = purchaseDealerId
+      ? dealers.find((d) => d.id === purchaseDealerId)
+      : undefined;
+    const result = upsertPurchaseProduct(
+      currentDealer ? { id: currentDealer.id, dealerName: currentDealer.dealerName } : undefined
+    );
+    if (!result) return;
+    setPurchaseProductMessage(
+      result.isUpdate
+        ? 'Product details updated in All Products.'
+        : 'Product saved to All Products.'
+    );
   };
 
+  const handleSubmitPurchaseForm = (e: FormEvent) => {
+    e.preventDefault();
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    setPurchaseDealerMessage('');
+    setPurchaseProductMessage('');
+
+    const dealerResult = upsertPurchaseDealer();
+    if (!dealerResult) {
+      setPurchaseFormError('Please complete all required fields in Section 1 (Dealer Information).');
+      return;
+    }
+
+    const productResult = upsertPurchaseProduct({
+      id: dealerResult.dealer.id,
+      dealerName: dealerResult.dealer.dealerName,
+    });
+    if (!productResult) {
+      setPurchaseFormError('Please complete all required fields in Section 2 (Product Information).');
+      return;
+    }
+
+    setPurchaseProductId('');
+    setPurchaseProductName('');
+    setPurchaseProductQuantity('');
+    setPurchaseProductSize('');
+    setPurchaseProductColor('');
+    setPurchaseProductPrice('');
+    setPurchaseProductExtraFields([]);
+    setPurchaseFormError('');
+    setPurchaseFormMessage('Purchase saved! Dealer and product details have been updated.');
+  };
+
+  const handleOpenDealerTab = () => {
+    setActivePurchaseTab('dealer');
+    setDealerAction(null);
+    setDealerName('');
+    setDealerPhone('');
+    setDealerCompany('');
+    setDealerExtraFields([]);
+    setDealerError('');
+    setDealerMessage('');
+    setEditingDealerId(null);
+    setEditDealerError('');
+  };
+
+  const handleAddDealerExtraField = () => {
+    setDealerExtraFields((prev) => [...prev, createEmptyField()]);
+    setDealerError('');
+    setDealerMessage('');
+  };
+
+  const handleRemoveDealerExtraField = (id: string) => {
+    setDealerExtraFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleDealerExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setDealerExtraFields((prev) => prev.map((f) => (f.id === id ? { ...f, [key]: val } : f)));
+    setDealerError('');
+    setDealerMessage('');
+  };
+
+  const handleAddDealer = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanName = dealerName.trim();
+    const cleanPhone = dealerPhone.trim();
+    const cleanCompany = dealerCompany.trim();
+
+    if (!cleanName || !cleanPhone || !cleanCompany) {
+      setDealerError('Dealer Name, Phone Number, and Company Name are required.');
+      setDealerMessage('');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanPhone)) {
+      setDealerError('Phone Number must contain numbers only (or "-" if none).');
+      setDealerMessage('');
+      return;
+    }
+
+    const cleanedExtraFields = dealerExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const newDealer: Dealer = {
+      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+      dealerName: cleanName,
+      phoneNumber: cleanPhone,
+      company: cleanCompany,
+      extraFields: cleanedExtraFields,
+      createdAt: new Date().toISOString(),
+    };
+
+    const next = [...dealers, newDealer];
+    setDealers(next);
+    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+    setDealerName('');
+    setDealerPhone('');
+    setDealerCompany('');
+    setDealerExtraFields([]);
+    setDealerError('');
+    setDealerMessage('Dealer added.');
+  };
+
+  const handleStartEditDealer = (dealer: Dealer) => {
+    setEditingDealerId(dealer.id);
+    setEditDealerName(dealer.dealerName);
+    setEditDealerPhone(dealer.phoneNumber);
+    setEditDealerCompany(dealer.company);
+    setEditDealerExtraFields(dealer.extraFields.map((f) => ({ ...f })));
+    setEditDealerError('');
+  };
+
+  const handleCancelEditDealer = () => {
+    setEditingDealerId(null);
+    setEditDealerName('');
+    setEditDealerPhone('');
+    setEditDealerCompany('');
+    setEditDealerExtraFields([]);
+    setEditDealerError('');
+  };
+
+  const handleAddEditDealerExtraField = () => {
+    setEditDealerExtraFields((prev) => [...prev, createEmptyField()]);
+    setEditDealerError('');
+  };
+
+  const handleRemoveEditDealerExtraField = (id: string) => {
+    setEditDealerExtraFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleEditDealerExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setEditDealerExtraFields((prev) => prev.map((f) => (f.id === id ? { ...f, [key]: val } : f)));
+    setEditDealerError('');
+  };
+
+  const handleSaveEditedDealer = (e: FormEvent, dealerId: string) => {
+    e.preventDefault();
+    const cleanName = editDealerName.trim();
+    const cleanPhone = editDealerPhone.trim();
+    const cleanCompany = editDealerCompany.trim();
+
+    if (!cleanName || !cleanPhone || !cleanCompany) {
+      setEditDealerError('Dealer Name, Phone Number, and Company Name are required.');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanPhone)) {
+      setEditDealerError('Phone Number must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    const cleanedExtraFields = editDealerExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const next = dealers.map((d) =>
+      d.id === dealerId
+        ? {
+            ...d,
+            dealerName: cleanName,
+            phoneNumber: cleanPhone,
+            company: cleanCompany,
+            extraFields: cleanedExtraFields,
+          }
+        : d
+    );
+    setDealers(next);
+    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+    if (purchaseDealerId === dealerId) {
+      setPurchaseDealerName(cleanName);
+      setPurchaseDealerPhone(cleanPhone);
+      setPurchaseDealerCompany(cleanCompany);
+      setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
+    }
+    handleCancelEditDealer();
+  };
+
+  const handleDeleteDealer = (dealerId: string) => {
+    const next = dealers.filter((d) => d.id !== dealerId);
+    setDealers(next);
+    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+    if (editingDealerId === dealerId) {
+      handleCancelEditDealer();
+    }
+    if (purchaseDealerId === dealerId) {
+      setPurchaseDealerId('');
+    }
+  };
+
+  // Compute dynamic Excel-sheet columns for Dealers table
+  const dealerExtraColumns: { key: string; label: string }[] = [];
+  const seenDealerExtraKeys = new Set<string>();
+  let hasUnnamedDealerExtra = false;
+
+  for (const dealer of dealers) {
+    for (const field of dealer.extraFields) {
+      const cleanFieldName = field.name.trim();
+      if (!cleanFieldName) {
+        if (field.value.trim()) {
+          hasUnnamedDealerExtra = true;
+        }
+        continue;
+      }
+      const lowerKey = cleanFieldName.toLowerCase();
+      if (!seenDealerExtraKeys.has(lowerKey)) {
+        seenDealerExtraKeys.add(lowerKey);
+        dealerExtraColumns.push({ key: lowerKey, label: cleanFieldName });
+      }
+    }
+  }
+
+  const getDealerExtraCellValue = (dealer: Dealer, colKey: string): string => {
+    const matches = dealer.extraFields
+      .filter((f) => f.name.trim().toLowerCase() === colKey)
+      .map((f) => f.value.trim())
+      .filter(Boolean);
+    return matches.join(', ');
+  };
+
+  const getDealerUnnamedExtraValue = (dealer: Dealer): string => {
+    return dealer.extraFields
+      .filter((f) => !f.name.trim() && f.value.trim())
+      .map((f) => f.value.trim())
+      .join(', ');
+  };
+
+  const activePopupDealerIndex = editingDealerId
+    ? dealers.findIndex((d) => d.id === editingDealerId)
+    : -1;
+  const activePopupDealer = activePopupDealerIndex >= 0 ? dealers[activePopupDealerIndex] : null;
+
+  // Products popup modal & Excel-sheet table helpers
   const handleStartEditProduct = (product: Product) => {
     setEditingProductId(product.id);
-    setEditProductFields(
-      product.fields.length > 0
-        ? product.fields.map((f) => ({ ...f }))
-        : [createEmptyField()]
-    );
+    setEditProductName(product.productName);
+    setEditProductQuantity(product.quantity);
+    setEditProductSize(product.size);
+    setEditProductColor(product.color);
+    setEditProductPrice(product.price);
+    setEditProductExtraFields(product.extraFields.map((f) => ({ ...f })));
     setEditProductError('');
   };
 
   const handleCancelEditProduct = () => {
     setEditingProductId(null);
-    setEditProductFields([]);
+    setEditProductName('');
+    setEditProductQuantity('');
+    setEditProductSize('');
+    setEditProductColor('');
+    setEditProductPrice('');
+    setEditProductExtraFields([]);
     setEditProductError('');
   };
 
-  const handleAddEditFieldRow = () => {
-    setEditProductFields((prev) => [...prev, createEmptyField()]);
+  const handleAddEditProductExtraField = () => {
+    setEditProductExtraFields((prev) => [...prev, createEmptyField()]);
     setEditProductError('');
   };
 
-  const handleRemoveEditFieldRow = (id: string) => {
-    setEditProductFields((prev) => (prev.length > 1 ? prev.filter((f) => f.id !== id) : prev));
+  const handleRemoveEditProductExtraField = (id: string) => {
+    setEditProductExtraFields((prev) => prev.filter((f) => f.id !== id));
   };
 
-  const handleEditFieldChange = (id: string, key: 'name' | 'value', val: string) => {
-    setEditProductFields((prev) =>
-      prev.map((f) => {
-        if (f.id !== id) return f;
-        if (key === 'value' && f.name.trim().toLowerCase() === 'in stock') {
-          return { ...f, value: val.replace(/[^0-9]/g, '') };
-        }
-        return { ...f, [key]: val };
-      })
+  const handleEditProductExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setEditProductExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
     );
     setEditProductError('');
   };
 
   const handleSaveEditedProduct = (e: FormEvent, productId: string) => {
     e.preventDefault();
-    const cleaned = editProductFields
-      .map((f) => {
-        const cleanName = f.name.trim();
-        const formattedName = cleanName ? formatFirstCap(cleanName) : '';
-        return {
-          ...f,
-          name: formattedName,
-          value: formatFieldValue(formattedName, f.value),
-        };
-      })
-      .filter((f) => f.name !== '' || f.value !== '');
+    const cleanName = editProductName.trim();
+    const cleanQuantity = editProductQuantity.trim();
+    const cleanSize = editProductSize.trim();
+    const cleanColor = editProductColor.trim();
+    const cleanPrice = editProductPrice.trim();
 
-    if (cleaned.length === 0) {
-      setEditProductError('Add at least one field with a value.');
+    if (!cleanName || !cleanQuantity || !cleanSize || !cleanColor || !cleanPrice) {
+      setEditProductError('Product Name, Quantity, Size, Color, and Price are required.');
       return;
     }
 
-    const next = products.map((p) => (p.id === productId ? { ...p, fields: cleaned } : p));
+    if (!isValidNumericOrHyphen(cleanQuantity)) {
+      setEditProductError('Quantity must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    const cleanedExtraFields = editProductExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const next = products.map((p) =>
+      p.id === productId
+        ? {
+            ...p,
+            productName: cleanName,
+            quantity: cleanQuantity,
+            size: cleanSize,
+            color: cleanColor,
+            price: cleanPrice,
+            extraFields: cleanedExtraFields,
+          }
+        : p
+    );
     setProducts(next);
     localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-    setEditingProductId(null);
-    setEditProductFields([]);
-    setEditProductError('');
+    if (purchaseProductId === productId) {
+      setPurchaseProductName(cleanName);
+      setPurchaseProductQuantity(cleanQuantity);
+      setPurchaseProductSize(cleanSize);
+      setPurchaseProductColor(cleanColor);
+      setPurchaseProductPrice(cleanPrice);
+      setPurchaseProductExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
+    }
+    handleCancelEditProduct();
   };
 
   const handleDeleteProduct = (productId: string) => {
@@ -520,147 +1140,59 @@ export default function App() {
     setProducts(next);
     localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
     if (editingProductId === productId) {
-      setEditingProductId(null);
-      setEditProductFields([]);
-      setEditProductError('');
+      handleCancelEditProduct();
+    }
+    if (purchaseProductId === productId) {
+      setPurchaseProductId('');
     }
   };
 
-  // Category handlers
-  const handleOpenCategoryTab = () => {
-    setActiveProductsTab('category');
-    setCategoryAction(null);
-    setNewCategoryInput('');
-    setEditingCategoryIndex(null);
-    setCategoryError('');
+  const productExtraColumns: { key: string; label: string }[] = [];
+  const seenProductExtraKeys = new Set<string>();
+  let hasUnnamedProductExtra = false;
+
+  for (const product of products) {
+    for (const field of product.extraFields) {
+      const cleanFieldName = field.name.trim();
+      if (!cleanFieldName) {
+        if (field.value.trim()) {
+          hasUnnamedProductExtra = true;
+        }
+        continue;
+      }
+      const lowerKey = cleanFieldName.toLowerCase();
+      if (!seenProductExtraKeys.has(lowerKey)) {
+        seenProductExtraKeys.add(lowerKey);
+        productExtraColumns.push({ key: lowerKey, label: cleanFieldName });
+      }
+    }
+  }
+
+  const getProductExtraCellValue = (product: Product, colKey: string): string => {
+    const matches = product.extraFields
+      .filter((f) => f.name.trim().toLowerCase() === colKey)
+      .map((f) => f.value.trim())
+      .filter(Boolean);
+    return matches.join(', ');
   };
 
-  const handleAddCategory = (e: FormEvent) => {
-    e.preventDefault();
-    const formatted = formatFirstCap(newCategoryInput);
-    if (!formatted) {
-      setCategoryError('Enter a category name.');
-      return;
-    }
-    if (categories.some((c) => c.toLowerCase() === formatted.toLowerCase())) {
-      setCategoryError('This category already exists.');
-      return;
-    }
-    const next = [...categories, formatted];
-    setCategories(next);
-    localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(next));
-    setNewCategoryInput('');
-    setCategoryError('');
+  const getProductUnnamedExtraValue = (product: Product): string => {
+    return product.extraFields
+      .filter((f) => !f.name.trim() && f.value.trim())
+      .map((f) => f.value.trim())
+      .join(', ');
   };
 
-  const handleSaveEditCategory = (e: FormEvent, index: number) => {
-    e.preventDefault();
-    const formatted = formatFirstCap(editingCategoryValue);
-    if (!formatted) {
-      setCategoryError('Enter a category name.');
-      return;
-    }
-    if (categories.some((c, i) => i !== index && c.toLowerCase() === formatted.toLowerCase())) {
-      setCategoryError('This category already exists.');
-      return;
-    }
-    const next = categories.map((c, i) => (i === index ? formatted : c));
-    setCategories(next);
-    localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(next));
-    setEditingCategoryIndex(null);
-    setEditingCategoryValue('');
-    setCategoryError('');
-  };
-
-  const handleDeleteCategory = (index: number) => {
-    const next = categories.filter((_, i) => i !== index);
-    setCategories(next);
-    localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(next));
-    if (editingCategoryIndex === index) {
-      setEditingCategoryIndex(null);
-      setEditingCategoryValue('');
-    }
-    setCategoryError('');
-  };
-
-  // Size handlers
-  const handleOpenSizeTab = () => {
-    setActiveProductsTab('size');
-    setSizeAction(null);
-    setNewSizeInput('');
-    setEditingSizeIndex(null);
-    setSizeError('');
-  };
-
-  const handleAddSize = (e: FormEvent) => {
-    e.preventDefault();
-    const formatted = newSizeInput.trim().toUpperCase();
-    if (!formatted) {
-      setSizeError('Enter a size.');
-      return;
-    }
-    if (sizes.some((s) => s.toUpperCase() === formatted)) {
-      setSizeError('This size already exists.');
-      return;
-    }
-    const next = [...sizes, formatted];
-    setSizes(next);
-    localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(next));
-    setNewSizeInput('');
-    setSizeError('');
-  };
-
-  const handleSaveEditSize = (e: FormEvent, index: number) => {
-    e.preventDefault();
-    const formatted = editingSizeValue.trim().toUpperCase();
-    if (!formatted) {
-      setSizeError('Enter a size.');
-      return;
-    }
-    if (sizes.some((s, i) => i !== index && s.toUpperCase() === formatted)) {
-      setSizeError('This size already exists.');
-      return;
-    }
-    const next = sizes.map((s, i) => (i === index ? formatted : s));
-    setSizes(next);
-    localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(next));
-    setEditingSizeIndex(null);
-    setEditingSizeValue('');
-    setSizeError('');
-  };
-
-  const handleDeleteSize = (index: number) => {
-    const next = sizes.filter((_, i) => i !== index);
-    setSizes(next);
-    localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(next));
-    if (editingSizeIndex === index) {
-      setEditingSizeIndex(null);
-      setEditingSizeValue('');
-    }
-    setSizeError('');
-  };
-
-  const numberedProducts = products.map((product, index) => ({
-    number: index + 1,
-    product,
-  }));
-
-  const normalizedSearch = productSearchQuery.trim().toLowerCase();
-  const filteredProducts = normalizedSearch
-    ? numberedProducts.filter(({ number, product }) => {
-        const searchable = [
-          String(number),
-          `#${number}`,
-          ...product.fields.flatMap((f) => [f.name, f.value]),
-        ]
-          .join(' ')
-          .toLowerCase();
-        return normalizedSearch.split(/\s+/).every((term) => searchable.includes(term));
-      })
-    : numberedProducts;
+  const activePopupProductIndex = editingProductId
+    ? products.findIndex((p) => p.id === editingProductId)
+    : -1;
+  const activePopupProduct = activePopupProductIndex >= 0 ? products[activePopupProductIndex] : null;
 
   const handleOpenStaff = () => {
     setActivePage('staff');
+    setActiveProductsTab(null);
+    setActivePurchaseTab(null);
+    setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
     setStaffError('');
@@ -720,6 +1252,9 @@ export default function App() {
 
   const handleOpenSettings = () => {
     setActivePage('settings');
+    setActiveProductsTab(null);
+    setActivePurchaseTab(null);
+    setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
     setSaveMessage('');
@@ -931,6 +1466,15 @@ export default function App() {
             <Package />
             <span>Products</span>
           </button>
+
+          <button
+            type="button"
+            className={`nav-btn ${activePage === 'purchase' ? 'active' : ''}`}
+            onClick={handleOpenPurchase}
+          >
+            <ShoppingCart />
+            <span>Purchase</span>
+          </button>
         </div>
 
         <div className="sidebar-footer">
@@ -984,209 +1528,593 @@ export default function App() {
       <main className="main-content">
         {activePage === 'products' && (
           <div className="settings-page">
-            <form className="search-row" onSubmit={handleProductSearch}>
-              <input
-                type="text"
-                className="search-input"
-                value={productSearchInput}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setProductSearchInput(val);
-                  setProductSearchQuery(val.trim());
-                }}
-                placeholder="Search products..."
-                aria-label="Search products"
-              />
-              <button type="submit" className="search-btn">
-                <Search />
-                <span>Search</span>
-              </button>
-            </form>
-
             <div className="settings-tabs">
               <button
                 type="button"
-                className={`settings-tab ${activeProductsTab === 'add-products' ? 'active' : ''}`}
-                onClick={handleOpenAddProductsTab}
-              >
-                <Plus />
-                <span>Add Products</span>
-              </button>
-
-              <button
-                type="button"
                 className={`settings-tab ${activeProductsTab === 'all-products' ? 'active' : ''}`}
-                onClick={() => setActiveProductsTab('all-products')}
+                onClick={() => {
+                  setActiveProductsTab('all-products');
+                  setAllProductsAction(null);
+                  setToBePurchasedAction(null);
+                  setEditingProductId(null);
+                  setEditProductError('');
+                }}
               >
                 <Package />
-                <span>All products</span>
+                <span>All Products</span>
               </button>
 
               <button
                 type="button"
-                className={`settings-tab ${activeProductsTab === 'edit-product' ? 'active' : ''}`}
-                onClick={handleOpenEditProductTab}
+                className={`settings-tab ${
+                  activeProductsTab === 'to-be-purchased' ? 'active' : ''
+                }`}
+                onClick={() => {
+                  setActiveProductsTab('to-be-purchased');
+                  setAllProductsAction(null);
+                  setToBePurchasedAction(null);
+                  setEditingProductId(null);
+                  setEditProductError('');
+                }}
               >
-                <Pencil />
-                <span>Edit Product</span>
-              </button>
-
-              <button
-                type="button"
-                className={`settings-tab ${activeProductsTab === 'category' ? 'active' : ''}`}
-                onClick={handleOpenCategoryTab}
-              >
-                <Tag />
-                <span>Category</span>
-              </button>
-
-              <button
-                type="button"
-                className={`settings-tab ${activeProductsTab === 'size' ? 'active' : ''}`}
-                onClick={handleOpenSizeTab}
-              >
-                <Ruler />
-                <span>Size</span>
+                <ClipboardList />
+                <span>To be Purchased</span>
               </button>
             </div>
 
-            {normalizedSearch && activeProductsTab !== 'edit-product' && (
-              <section className="products-list">
-                {filteredProducts.length === 0 ? (
-                  <div className="search-empty">
-                    No products found for &ldquo;{productSearchQuery}&rdquo;.
+            {activeProductsTab === 'all-products' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${allProductsAction === 'edit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setAllProductsAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingProductId(null);
+                      setEditProductError('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      allProductsAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setAllProductsAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingProductId(null);
+                      setEditProductError('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  {products.length === 0 ? (
+                    <div className="search-empty">No products purchased yet.</div>
+                  ) : (
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint">
+                        Click any product row to add, edit, or delete values.
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Product Name</th>
+                              <th>Quantity</th>
+                              <th>Size</th>
+                              <th>Color</th>
+                              <th>Price</th>
+                              <th>Dealer</th>
+                              {productExtraColumns.map((col) => (
+                                <th key={col.key}>{col.label}</th>
+                              ))}
+                              {hasUnnamedProductExtra && <th>Extra</th>}
+                              {(allProductsAction === 'edit' || allProductsAction === 'delete') && (
+                                <th className="excel-col-action">Action</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {products.map((product, index) => (
+                              <tr
+                                key={product.id}
+                                className="excel-row"
+                                tabIndex={0}
+                                onClick={() => handleStartEditProduct(product)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleStartEditProduct(product);
+                                  }
+                                }}
+                              >
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.productName) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.productName)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.quantity) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.quantity)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.size) === '-' ? 'excel-cell-empty' : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.size)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.color) === '-' ? 'excel-cell-empty' : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.color)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.price) === '-' ? 'excel-cell-empty' : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.price)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.dealerName) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.dealerName)}
+                                </td>
+                                {productExtraColumns.map((col) => {
+                                  const displayVal = formatExcelCell(
+                                    getProductExtraCellValue(product, col.key)
+                                  );
+                                  return (
+                                    <td
+                                      key={col.key}
+                                      className={displayVal === '-' ? 'excel-cell-empty' : ''}
+                                    >
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })}
+                                {hasUnnamedProductExtra && (() => {
+                                  const displayVal = formatExcelCell(
+                                    getProductUnnamedExtraValue(product)
+                                  );
+                                  return (
+                                    <td className={displayVal === '-' ? 'excel-cell-empty' : ''}>
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })()}
+                                {allProductsAction === 'edit' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => handleStartEditProduct(product)}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  </td>
+                                )}
+                                {allProductsAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteProduct(product.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeProductsTab === 'to-be-purchased' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${
+                      toBePurchasedAction === 'edit' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setToBePurchasedAction((prev) => (prev === 'edit' ? null : 'edit'))
+                    }
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      toBePurchasedAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setToBePurchasedAction((prev) => (prev === 'delete' ? null : 'delete'))
+                    }
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  <div className="search-empty">No items to be purchased yet.</div>
+                </div>
+              </div>
+            )}
+
+            {activePopupProduct && (
+              <div
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="product-modal-title"
+                onClick={handleCancelEditProduct}
+              >
+                <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <div className="product-edit-header">
+                      <span className="product-number">{activePopupProductIndex + 1}</span>
+                      <h2 id="product-modal-title" className="modal-title">
+                        Product Details
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-close-btn"
+                      onClick={handleCancelEditProduct}
+                      aria-label="Close popup"
+                    >
+                      <X />
+                    </button>
                   </div>
-                ) : (
-                  filteredProducts.map(({ number, product }) => (
-                    <div key={product.id} className="product-row">
-                      <span className="product-number">{number}</span>
-                      <div className="product-fields">
-                        {product.fields.map((field) => (
-                          <div key={field.id} className="product-field-chip">
-                            {field.name && (
-                              <span className="product-field-key">{field.name}:</span>
-                            )}
-                            <span className="product-field-val">{field.value}</span>
+
+                  <form
+                    className="auth-form"
+                    onSubmit={(e) => handleSaveEditedProduct(e, activePopupProduct.id)}
+                  >
+                    {editProductError && <div className="auth-error">{editProductError}</div>}
+
+                    <label className="auth-field">
+                      <span>Product Name *</span>
+                      <input
+                        type="text"
+                        value={editProductName}
+                        onChange={(e) => {
+                          setEditProductName(e.target.value);
+                          setEditProductError('');
+                        }}
+                        placeholder="Enter product name"
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Quantity *</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editProductQuantity}
+                        onChange={(e) => {
+                          setEditProductQuantity(sanitizeNumericOrHyphen(e.target.value));
+                          setEditProductError('');
+                        }}
+                        placeholder='Enter quantity (numbers only, or "-" if none)'
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Size *</span>
+                      <input
+                        type="text"
+                        value={editProductSize}
+                        onChange={(e) => {
+                          setEditProductSize(e.target.value);
+                          setEditProductError('');
+                        }}
+                        placeholder="Enter size"
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Color *</span>
+                      <input
+                        type="text"
+                        value={editProductColor}
+                        onChange={(e) => {
+                          setEditProductColor(e.target.value);
+                          setEditProductError('');
+                        }}
+                        placeholder="Enter color"
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Price *</span>
+                      <input
+                        type="text"
+                        value={editProductPrice}
+                        onChange={(e) => {
+                          setEditProductPrice(e.target.value);
+                          setEditProductError('');
+                        }}
+                        placeholder="Enter price"
+                        required
+                      />
+                    </label>
+
+                    {editProductExtraFields.length > 0 && (
+                      <div className="dynamic-fields">
+                        {editProductExtraFields.map((field, fieldIndex) => (
+                          <div key={field.id} className="dynamic-field-row">
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.name}
+                              onChange={(e) =>
+                                handleEditProductExtraFieldChange(
+                                  field.id,
+                                  'name',
+                                  e.target.value
+                                )
+                              }
+                              placeholder={`Extra field ${fieldIndex + 1} name`}
+                              aria-label={`Extra field ${fieldIndex + 1} name`}
+                            />
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.value}
+                              onChange={(e) =>
+                                handleEditProductExtraFieldChange(
+                                  field.id,
+                                  'value',
+                                  e.target.value
+                                )
+                              }
+                              placeholder="Value"
+                              aria-label={`Extra field ${fieldIndex + 1} value`}
+                            />
+                            <button
+                              type="button"
+                              className="remove-field-btn"
+                              onClick={() => handleRemoveEditProductExtraField(field.id)}
+                              aria-label="Delete field"
+                            >
+                              <Trash2 />
+                            </button>
                           </div>
                         ))}
                       </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="add-field-btn"
+                      onClick={handleAddEditProductExtraField}
+                    >
+                      <Plus />
+                      <span>Add Field</span>
+                    </button>
+
+                    <div className="modal-footer">
+                      <div className="product-edit-actions">
+                        <button type="submit" className="product-save-btn">
+                          Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="product-cancel-btn"
+                          onClick={handleCancelEditProduct}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="product-action-btn product-delete-btn"
+                        onClick={() => handleDeleteProduct(activePopupProduct.id)}
+                      >
+                        <Trash2 />
+                        <span>Delete Product</span>
+                      </button>
                     </div>
-                  ))
-                )}
-              </section>
+                  </form>
+                </div>
+              </div>
             )}
+          </div>
+        )}
 
-            {!normalizedSearch && activeProductsTab === 'add-products' && (
+        {activePage === 'purchase' && (
+          <div className="settings-page">
+            <div className="settings-tabs">
+              <button
+                type="button"
+                className={`settings-tab ${activePurchaseTab === 'purchase-form' ? 'active' : ''}`}
+                onClick={handleOpenPurchaseFormTab}
+              >
+                <FileText />
+                <span>Purchase Form</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activePurchaseTab === 'dealer' ? 'active' : ''}`}
+                onClick={handleOpenDealerTab}
+              >
+                <Truck />
+                <span>Dealer</span>
+              </button>
+            </div>
+
+            {activePurchaseTab === 'purchase-form' && (
               <section className="account-card product-form-card">
-                <h2 className="account-title">Add Products</h2>
+                <h2 className="account-title">Purchase Form</h2>
 
-                <form className="auth-form" onSubmit={handleAddProduct}>
-                  {productError && <div className="auth-error">{productError}</div>}
-                  {productMessage && <div className="save-success">{productMessage}</div>}
+                <form className="auth-form" onSubmit={handleSubmitPurchaseForm}>
+                  {purchaseFormError && <div className="auth-error">{purchaseFormError}</div>}
+                  {purchaseFormMessage && <div className="save-success">{purchaseFormMessage}</div>}
 
-                  <label className="auth-field">
-                    <span>Name *</span>
-                    <input
-                      type="text"
-                      value={mandatoryName}
-                      onChange={(e) => {
-                        setMandatoryName(e.target.value);
-                        setProductError('');
-                        setProductMessage('');
-                      }}
-                      placeholder="Enter product name"
-                      required
-                    />
-                  </label>
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Dealer Information</h3>
+                    <div className="purchase-subsection-actions">
+                      <button
+                        type="button"
+                        className="product-action-btn"
+                        onClick={handleSavePurchaseDealer}
+                      >
+                        <span>{purchaseDealerId ? 'Update Dealer' : 'Save Dealer'}</span>
+                      </button>
+                      {purchaseDealerId && (
+                        <button
+                          type="button"
+                          className="product-action-btn"
+                          onClick={() => handleSelectPurchaseDealer('')}
+                        >
+                          <Plus />
+                          <span>New</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
-                  <label className="auth-field">
-                    <span>Price *</span>
-                    <input
-                      type="text"
-                      value={mandatoryPrice}
-                      onChange={(e) => {
-                        setMandatoryPrice(e.target.value);
-                        setProductError('');
-                        setProductMessage('');
-                      }}
-                      placeholder="Enter price"
-                      required
-                    />
-                  </label>
+                  {purchaseDealerError && <div className="auth-error">{purchaseDealerError}</div>}
+                  {purchaseDealerMessage && (
+                    <div className="save-success">{purchaseDealerMessage}</div>
+                  )}
 
                   <label className="auth-field">
-                    <span>Size *</span>
+                    <span>Select Existing Dealer (optional)</span>
                     <select
                       className="auth-select"
-                      value={mandatorySize}
-                      onChange={(e) => {
-                        setMandatorySize(e.target.value);
-                        setProductError('');
-                        setProductMessage('');
-                      }}
-                      required
+                      value={purchaseDealerId}
+                      onChange={(e) => handleSelectPurchaseDealer(e.target.value)}
                     >
                       <option value="">
-                        {sizes.length > 0 ? 'Select size' : 'No sizes added yet (add in Size tab)'}
+                        {dealers.length > 0
+                          ? 'Create a new dealer (or select saved dealer)'
+                          : 'No saved dealers yet — enter details below'}
                       </option>
-                      {sizes.map((size) => (
-                        <option key={size} value={size}>
-                          {size}
+                      {dealers.map((dealer) => (
+                        <option key={dealer.id} value={dealer.id}>
+                          {dealer.dealerName} — {dealer.company}
                         </option>
                       ))}
                     </select>
                   </label>
 
                   <label className="auth-field">
-                    <span>Category *</span>
-                    <select
-                      className="auth-select"
-                      value={mandatoryCategory}
+                    <span>Dealer Name *</span>
+                    <input
+                      type="text"
+                      value={purchaseDealerName}
                       onChange={(e) => {
-                        setMandatoryCategory(e.target.value);
-                        setProductError('');
-                        setProductMessage('');
+                        setPurchaseDealerName(e.target.value);
+                        setPurchaseDealerError('');
+                        setPurchaseDealerMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
                       }}
+                      placeholder="Enter dealer name"
                       required
-                    >
-                      <option value="">
-                        {categories.length > 0
-                          ? 'Select category'
-                          : 'No categories added yet (add in Category tab)'}
-                      </option>
-                      {categories.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </label>
 
                   <label className="auth-field">
-                    <span>In Stock *</span>
+                    <span>Phone Number *</span>
                     <input
                       type="text"
                       inputMode="numeric"
-                      value={mandatoryInStock}
+                      value={purchaseDealerPhone}
                       onChange={(e) => {
-                        setMandatoryInStock(e.target.value.replace(/[^0-9]/g, ''));
-                        setProductError('');
-                        setProductMessage('');
+                        setPurchaseDealerPhone(sanitizeNumericOrHyphen(e.target.value));
+                        setPurchaseDealerError('');
+                        setPurchaseDealerMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
                       }}
-                      placeholder="Enter stock quantity (numbers only)"
+                      placeholder='Enter phone number (numbers only, or "-" if none)'
                       required
                     />
                   </label>
 
-                  {productFields.length > 0 && (
+                  <label className="auth-field">
+                    <span>Company Name *</span>
+                    <input
+                      type="text"
+                      value={purchaseDealerCompany}
+                      onChange={(e) => {
+                        setPurchaseDealerCompany(e.target.value);
+                        setPurchaseDealerError('');
+                        setPurchaseDealerMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      placeholder="Enter company name"
+                      required
+                    />
+                  </label>
+
+                  {purchaseDealerExtraFields.length > 0 && (
                     <div className="dynamic-fields">
-                      {productFields.map((field, index) => (
+                      {purchaseDealerExtraFields.map((field, index) => (
                         <div key={field.id} className="dynamic-field-row">
                           <input
                             type="text"
                             className="field-input"
                             value={field.name}
-                            onChange={(e) => handleFieldChange(field.id, 'name', e.target.value)}
+                            onChange={(e) =>
+                              handlePurchaseDealerExtraFieldChange(
+                                field.id,
+                                'name',
+                                e.target.value
+                              )
+                            }
                             placeholder={`Extra field ${index + 1} name`}
                             aria-label={`Extra field ${index + 1} name`}
                           />
@@ -1194,14 +2122,20 @@ export default function App() {
                             type="text"
                             className="field-input"
                             value={field.value}
-                            onChange={(e) => handleFieldChange(field.id, 'value', e.target.value)}
+                            onChange={(e) =>
+                              handlePurchaseDealerExtraFieldChange(
+                                field.id,
+                                'value',
+                                e.target.value
+                              )
+                            }
                             placeholder="Value"
                             aria-label={`Extra field ${index + 1} value`}
                           />
                           <button
                             type="button"
                             className="remove-field-btn"
-                            onClick={() => handleRemoveFieldRow(field.id)}
+                            onClick={() => handleRemovePurchaseDealerExtraField(field.id)}
                             aria-label="Remove field"
                           >
                             <Trash2 />
@@ -1211,440 +2145,644 @@ export default function App() {
                     </div>
                   )}
 
-                  <button type="button" className="add-field-btn" onClick={handleAddFieldRow}>
+                  <button
+                    type="button"
+                    className="add-field-btn"
+                    onClick={handleAddPurchaseDealerExtraField}
+                  >
+                    <Plus />
+                    <span>Add Field</span>
+                  </button>
+
+                  <hr className="purchase-section-divider" />
+
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Product Information</h3>
+                    <div className="purchase-subsection-actions">
+                      <button
+                        type="button"
+                        className="product-action-btn"
+                        onClick={handleSavePurchaseProduct}
+                      >
+                        <span>{purchaseProductId ? 'Update Product' : 'Save Product'}</span>
+                      </button>
+                      {purchaseProductId && (
+                        <button
+                          type="button"
+                          className="product-action-btn"
+                          onClick={() => handleSelectPurchaseProduct('')}
+                        >
+                          <Plus />
+                          <span>New</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {purchaseProductError && <div className="auth-error">{purchaseProductError}</div>}
+                  {purchaseProductMessage && (
+                    <div className="save-success">{purchaseProductMessage}</div>
+                  )}
+
+                  <label className="auth-field">
+                    <span>Select Existing Product (optional)</span>
+                    <select
+                      className="auth-select"
+                      value={purchaseProductId}
+                      onChange={(e) => handleSelectPurchaseProduct(e.target.value)}
+                    >
+                      <option value="">
+                        {products.length > 0
+                          ? 'Enter a new product (or select saved product)'
+                          : 'No saved products yet — enter details below'}
+                      </option>
+                      {products.map((product) => (
+                        <option key={product.id} value={product.id}>
+                          {product.productName}
+                          {product.size || product.color
+                            ? ` — ${[product.size, product.color].filter(Boolean).join(' / ')}`
+                            : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Product Name *</span>
+                    <input
+                      type="text"
+                      value={purchaseProductName}
+                      onChange={(e) => {
+                        setPurchaseProductName(e.target.value);
+                        setPurchaseProductError('');
+                        setPurchaseProductMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      placeholder="Enter product name"
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Quantity *</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={purchaseProductQuantity}
+                      onChange={(e) => {
+                        setPurchaseProductQuantity(sanitizeNumericOrHyphen(e.target.value));
+                        setPurchaseProductError('');
+                        setPurchaseProductMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      placeholder='Enter quantity (numbers only, or "-" if none)'
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Size *</span>
+                    <input
+                      type="text"
+                      value={purchaseProductSize}
+                      onChange={(e) => {
+                        setPurchaseProductSize(e.target.value);
+                        setPurchaseProductError('');
+                        setPurchaseProductMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      placeholder="Enter size"
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Color *</span>
+                    <input
+                      type="text"
+                      value={purchaseProductColor}
+                      onChange={(e) => {
+                        setPurchaseProductColor(e.target.value);
+                        setPurchaseProductError('');
+                        setPurchaseProductMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      placeholder="Enter color"
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Price *</span>
+                    <input
+                      type="text"
+                      value={purchaseProductPrice}
+                      onChange={(e) => {
+                        setPurchaseProductPrice(e.target.value);
+                        setPurchaseProductError('');
+                        setPurchaseProductMessage('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      placeholder="Enter price"
+                      required
+                    />
+                  </label>
+
+                  {purchaseProductExtraFields.length > 0 && (
+                    <div className="dynamic-fields">
+                      {purchaseProductExtraFields.map((field, index) => (
+                        <div key={field.id} className="dynamic-field-row">
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.name}
+                            onChange={(e) =>
+                              handlePurchaseProductExtraFieldChange(
+                                field.id,
+                                'name',
+                                e.target.value
+                              )
+                            }
+                            placeholder={`Extra field ${index + 1} name`}
+                            aria-label={`Extra field ${index + 1} name`}
+                          />
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.value}
+                            onChange={(e) =>
+                              handlePurchaseProductExtraFieldChange(
+                                field.id,
+                                'value',
+                                e.target.value
+                              )
+                            }
+                            placeholder="Value"
+                            aria-label={`Extra field ${index + 1} value`}
+                          />
+                          <button
+                            type="button"
+                            className="remove-field-btn"
+                            onClick={() => handleRemovePurchaseProductExtraField(field.id)}
+                            aria-label="Remove field"
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="add-field-btn"
+                    onClick={handleAddPurchaseProductExtraField}
+                  >
                     <Plus />
                     <span>Add Field</span>
                   </button>
 
                   <button type="submit" className="auth-submit">
-                    Add Product
+                    Save Purchase
                   </button>
                 </form>
               </section>
             )}
 
-            {!normalizedSearch && activeProductsTab === 'all-products' && (
-              <section className="products-list">
-                {numberedProducts.length === 0 ? (
-                  <div className="search-empty">No products added yet.</div>
-                ) : (
-                  numberedProducts.map(({ number, product }) => (
-                    <div key={product.id} className="product-row">
-                      <span className="product-number">{number}</span>
-                      <div className="product-fields">
-                        {product.fields.map((field) => (
-                          <div key={field.id} className="product-field-chip">
-                            {field.name && (
-                              <span className="product-field-key">{field.name}:</span>
-                            )}
-                            <span className="product-field-val">{field.value}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </section>
-            )}
+            {activePurchaseTab === 'dealer' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${dealerAction === 'add' ? 'active' : ''}`}
+                    onClick={() => {
+                      setDealerAction('add');
+                      setEditingDealerId(null);
+                      setDealerError('');
+                      setDealerMessage('');
+                    }}
+                  >
+                    <Plus />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${dealerAction === 'edit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setDealerAction('edit');
+                      setEditingDealerId(null);
+                      setDealerError('');
+                      setDealerMessage('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      dealerAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setDealerAction('delete');
+                      setEditingDealerId(null);
+                      setDealerError('');
+                      setDealerMessage('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
 
-            {activeProductsTab === 'edit-product' && (
-              <section className="products-list">
-                {filteredProducts.length === 0 ? (
-                  <div className="search-empty">
-                    {normalizedSearch
-                      ? `No products found for "${productSearchQuery}".`
-                      : 'No products added yet.'}
-                  </div>
-                ) : (
-                  filteredProducts.map(({ number, product }) => {
-                    const isEditing = editingProductId === product.id;
+                <div className="manage-list-col manage-list-col-full">
+                  {dealerAction === 'add' && (
+                    <section className="account-card product-form-card">
+                      <h2 className="account-title">Add Dealer</h2>
 
-                    if (isEditing) {
-                      return (
-                        <form
-                          key={product.id}
-                          className="product-edit-card"
-                          onSubmit={(e) => handleSaveEditedProduct(e, product.id)}
-                        >
-                          <div className="product-edit-header">
-                            <span className="product-number">{number}</span>
-                            <span className="product-edit-label">Editing Product</span>
-                          </div>
+                      <form className="auth-form" onSubmit={handleAddDealer}>
+                        {dealerError && <div className="auth-error">{dealerError}</div>}
+                        {dealerMessage && <div className="save-success">{dealerMessage}</div>}
 
-                          {editProductError && <div className="auth-error">{editProductError}</div>}
+                        <label className="auth-field">
+                          <span>Dealer Name *</span>
+                          <input
+                            type="text"
+                            value={dealerName}
+                            onChange={(e) => {
+                              setDealerName(e.target.value);
+                              setDealerError('');
+                              setDealerMessage('');
+                            }}
+                            placeholder="Enter dealer name"
+                            required
+                          />
+                        </label>
 
+                        <label className="auth-field">
+                          <span>Phone Number *</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={dealerPhone}
+                            onChange={(e) => {
+                              setDealerPhone(sanitizeNumericOrHyphen(e.target.value));
+                              setDealerError('');
+                              setDealerMessage('');
+                            }}
+                            placeholder='Enter phone number (numbers only, or "-" if none)'
+                            required
+                          />
+                        </label>
+
+                        <label className="auth-field">
+                          <span>Company Name *</span>
+                          <input
+                            type="text"
+                            value={dealerCompany}
+                            onChange={(e) => {
+                              setDealerCompany(e.target.value);
+                              setDealerError('');
+                              setDealerMessage('');
+                            }}
+                            placeholder="Enter company name"
+                            required
+                          />
+                        </label>
+
+                        {dealerExtraFields.length > 0 && (
                           <div className="dynamic-fields">
-                            {editProductFields.map((field, index) => (
+                            {dealerExtraFields.map((field, index) => (
                               <div key={field.id} className="dynamic-field-row">
                                 <input
                                   type="text"
                                   className="field-input"
                                   value={field.name}
                                   onChange={(e) =>
-                                    handleEditFieldChange(field.id, 'name', e.target.value)
+                                    handleDealerExtraFieldChange(field.id, 'name', e.target.value)
                                   }
-                                  placeholder={`Field ${index + 1} name`}
-                                  aria-label={`Field ${index + 1} name`}
+                                  placeholder={`Extra field ${index + 1} name`}
+                                  aria-label={`Extra field ${index + 1} name`}
                                 />
                                 <input
                                   type="text"
                                   className="field-input"
                                   value={field.value}
                                   onChange={(e) =>
-                                    handleEditFieldChange(field.id, 'value', e.target.value)
+                                    handleDealerExtraFieldChange(field.id, 'value', e.target.value)
                                   }
                                   placeholder="Value"
-                                  aria-label={`Field ${index + 1} value`}
+                                  aria-label={`Extra field ${index + 1} value`}
                                 />
-                                {editProductFields.length > 1 && (
-                                  <button
-                                    type="button"
-                                    className="remove-field-btn"
-                                    onClick={() => handleRemoveEditFieldRow(field.id)}
-                                    aria-label="Remove field"
-                                  >
-                                    <Trash2 />
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  className="remove-field-btn"
+                                  onClick={() => handleRemoveDealerExtraField(field.id)}
+                                  aria-label="Remove field"
+                                >
+                                  <Trash2 />
+                                </button>
                               </div>
                             ))}
                           </div>
+                        )}
 
-                          <button
-                            type="button"
-                            className="add-field-btn"
-                            onClick={handleAddEditFieldRow}
-                          >
-                            <Plus />
-                            <span>Add Field</span>
-                          </button>
+                        <button
+                          type="button"
+                          className="add-field-btn"
+                          onClick={handleAddDealerExtraField}
+                        >
+                          <Plus />
+                          <span>Add Field</span>
+                        </button>
 
-                          <div className="product-edit-actions">
-                            <button type="submit" className="product-save-btn">
-                              Save Changes
-                            </button>
-                            <button
-                              type="button"
-                              className="product-cancel-btn"
-                              onClick={handleCancelEditProduct}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        </form>
-                      );
-                    }
-
-                    return (
-                      <div key={product.id} className="product-row product-row-editable">
-                        <span className="product-number">{number}</span>
-                        <div className="product-fields">
-                          {product.fields.map((field) => (
-                            <div key={field.id} className="product-field-chip">
-                              {field.name && (
-                                <span className="product-field-key">{field.name}:</span>
-                              )}
-                              <span className="product-field-val">{field.value}</span>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="product-row-actions">
-                          <button
-                            type="button"
-                            className="product-action-btn"
-                            onClick={() => handleStartEditProduct(product)}
-                          >
-                            <Pencil />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="product-action-btn product-delete-btn"
-                            onClick={() => handleDeleteProduct(product.id)}
-                          >
-                            <Trash2 />
-                            <span>Delete</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </section>
-            )}
-
-            {!normalizedSearch && activeProductsTab === 'category' && (
-              <div className="manage-split">
-                <div className="manage-actions-col">
-                  <button
-                    type="button"
-                    className={`manage-action-btn ${categoryAction === 'add' ? 'active' : ''}`}
-                    onClick={() => {
-                      setCategoryAction('add');
-                      setEditingCategoryIndex(null);
-                      setCategoryError('');
-                    }}
-                  >
-                    <Plus />
-                    <span>Add</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`manage-action-btn ${categoryAction === 'edit' ? 'active' : ''}`}
-                    onClick={() => {
-                      setCategoryAction('edit');
-                      setEditingCategoryIndex(null);
-                      setCategoryError('');
-                    }}
-                  >
-                    <Pencil />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`manage-action-btn manage-delete-btn ${
-                      categoryAction === 'delete' ? 'active' : ''
-                    }`}
-                    onClick={() => {
-                      setCategoryAction('delete');
-                      setEditingCategoryIndex(null);
-                      setCategoryError('');
-                    }}
-                  >
-                    <Trash2 />
-                    <span>Delete</span>
-                  </button>
-                </div>
-
-                <div className="manage-list-col">
-                  {categoryError && <div className="auth-error">{categoryError}</div>}
-
-                  {categoryAction === 'add' && (
-                    <form className="manage-add-form" onSubmit={handleAddCategory}>
-                      <input
-                        type="text"
-                        className="field-input"
-                        value={newCategoryInput}
-                        onChange={(e) => {
-                          setNewCategoryInput(e.target.value);
-                          setCategoryError('');
-                        }}
-                        placeholder="Enter category name"
-                        required
-                      />
-                      <button type="submit" className="product-save-btn">
-                        Add
-                      </button>
-                    </form>
+                        <button type="submit" className="auth-submit">
+                          Add Dealer
+                        </button>
+                      </form>
+                    </section>
                   )}
 
-                  {categories.length === 0 ? (
-                    <div className="search-empty">No categories added yet.</div>
+                  {dealers.length === 0 ? (
+                    <div className="search-empty">No dealers added yet.</div>
                   ) : (
-                    <div className="manage-items-list">
-                      {categories.map((cat, index) => (
-                        <div key={cat} className="manage-item-row">
-                          <span className="product-number">{index + 1}</span>
-                          {categoryAction === 'edit' && editingCategoryIndex === index ? (
-                            <form
-                              className="manage-inline-edit"
-                              onSubmit={(e) => handleSaveEditCategory(e, index)}
-                            >
-                              <input
-                                type="text"
-                                className="field-input"
-                                value={editingCategoryValue}
-                                onChange={(e) => {
-                                  setEditingCategoryValue(e.target.value);
-                                  setCategoryError('');
-                                }}
-                                required
-                              />
-                              <button type="submit" className="product-save-btn">
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                className="product-cancel-btn"
-                                onClick={() => {
-                                  setEditingCategoryIndex(null);
-                                  setCategoryError('');
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint">
+                        Click any dealer row to add, edit, or delete values.
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Dealer Name</th>
+                              <th>Phone Number</th>
+                              <th>Company Name</th>
+                              {dealerExtraColumns.map((col) => (
+                                <th key={col.key}>{col.label}</th>
+                              ))}
+                              {hasUnnamedDealerExtra && <th>Extra</th>}
+                              {(dealerAction === 'edit' || dealerAction === 'delete') && (
+                                <th className="excel-col-action">Action</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {dealers.map((dealer, index) => (
+                              <tr
+                                key={dealer.id}
+                                className="excel-row"
+                                tabIndex={0}
+                                onClick={() => handleStartEditDealer(dealer)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleStartEditDealer(dealer);
+                                  }
                                 }}
                               >
-                                Cancel
-                              </button>
-                            </form>
-                          ) : (
-                            <>
-                              <span className="manage-item-name">{cat}</span>
-                              {categoryAction === 'edit' && (
-                                <button
-                                  type="button"
-                                  className="product-action-btn"
-                                  onClick={() => {
-                                    setEditingCategoryIndex(index);
-                                    setEditingCategoryValue(cat);
-                                    setCategoryError('');
-                                  }}
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td
+                                  className={
+                                    formatExcelCell(dealer.dealerName) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
                                 >
-                                  <Pencil />
-                                  <span>Edit</span>
-                                </button>
-                              )}
-                              {categoryAction === 'delete' && (
-                                <button
-                                  type="button"
-                                  className="product-action-btn product-delete-btn"
-                                  onClick={() => handleDeleteCategory(index)}
+                                  {formatExcelCell(dealer.dealerName)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(dealer.phoneNumber) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
                                 >
-                                  <Trash2 />
-                                  <span>Delete</span>
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      ))}
+                                  {formatExcelCell(dealer.phoneNumber)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(dealer.company) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(dealer.company)}
+                                </td>
+                                {dealerExtraColumns.map((col) => {
+                                  const displayVal = formatExcelCell(
+                                    getDealerExtraCellValue(dealer, col.key)
+                                  );
+                                  return (
+                                    <td
+                                      key={col.key}
+                                      className={displayVal === '-' ? 'excel-cell-empty' : ''}
+                                    >
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })}
+                                {hasUnnamedDealerExtra && (() => {
+                                  const displayVal = formatExcelCell(
+                                    getDealerUnnamedExtraValue(dealer)
+                                  );
+                                  return (
+                                    <td className={displayVal === '-' ? 'excel-cell-empty' : ''}>
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })()}
+                                {dealerAction === 'edit' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => handleStartEditDealer(dealer)}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  </td>
+                                )}
+                                {dealerAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteDealer(dealer.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
                 </div>
               </div>
             )}
 
-            {!normalizedSearch && activeProductsTab === 'size' && (
-              <div className="manage-split">
-                <div className="manage-actions-col">
-                  <button
-                    type="button"
-                    className={`manage-action-btn ${sizeAction === 'add' ? 'active' : ''}`}
-                    onClick={() => {
-                      setSizeAction('add');
-                      setEditingSizeIndex(null);
-                      setSizeError('');
-                    }}
-                  >
-                    <Plus />
-                    <span>Add</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`manage-action-btn ${sizeAction === 'edit' ? 'active' : ''}`}
-                    onClick={() => {
-                      setSizeAction('edit');
-                      setEditingSizeIndex(null);
-                      setSizeError('');
-                    }}
-                  >
-                    <Pencil />
-                    <span>Edit</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`manage-action-btn manage-delete-btn ${
-                      sizeAction === 'delete' ? 'active' : ''
-                    }`}
-                    onClick={() => {
-                      setSizeAction('delete');
-                      setEditingSizeIndex(null);
-                      setSizeError('');
-                    }}
-                  >
-                    <Trash2 />
-                    <span>Delete</span>
-                  </button>
-                </div>
+            {activePopupDealer && (
+              <div
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="dealer-modal-title"
+                onClick={handleCancelEditDealer}
+              >
+                <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <div className="product-edit-header">
+                      <span className="product-number">{activePopupDealerIndex + 1}</span>
+                      <h2 id="dealer-modal-title" className="modal-title">
+                        Dealer Details
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-close-btn"
+                      onClick={handleCancelEditDealer}
+                      aria-label="Close popup"
+                    >
+                      <X />
+                    </button>
+                  </div>
 
-                <div className="manage-list-col">
-                  {sizeError && <div className="auth-error">{sizeError}</div>}
+                  <form
+                    className="auth-form"
+                    onSubmit={(e) => handleSaveEditedDealer(e, activePopupDealer.id)}
+                  >
+                    {editDealerError && <div className="auth-error">{editDealerError}</div>}
 
-                  {sizeAction === 'add' && (
-                    <form className="manage-add-form" onSubmit={handleAddSize}>
+                    <label className="auth-field">
+                      <span>Dealer Name *</span>
                       <input
                         type="text"
-                        className="field-input"
-                        value={newSizeInput}
+                        value={editDealerName}
                         onChange={(e) => {
-                          setNewSizeInput(e.target.value);
-                          setSizeError('');
+                          setEditDealerName(e.target.value);
+                          setEditDealerError('');
                         }}
-                        placeholder="Enter size (saved in ALL CAPS)"
+                        placeholder="Enter dealer name"
                         required
                       />
-                      <button type="submit" className="product-save-btn">
-                        Add
-                      </button>
-                    </form>
-                  )}
+                    </label>
 
-                  {sizes.length === 0 ? (
-                    <div className="search-empty">No sizes added yet.</div>
-                  ) : (
-                    <div className="manage-items-list">
-                      {sizes.map((size, index) => (
-                        <div key={size} className="manage-item-row">
-                          <span className="product-number">{index + 1}</span>
-                          {sizeAction === 'edit' && editingSizeIndex === index ? (
-                            <form
-                              className="manage-inline-edit"
-                              onSubmit={(e) => handleSaveEditSize(e, index)}
+                    <label className="auth-field">
+                      <span>Phone Number *</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editDealerPhone}
+                        onChange={(e) => {
+                          setEditDealerPhone(sanitizeNumericOrHyphen(e.target.value));
+                          setEditDealerError('');
+                        }}
+                        placeholder='Enter phone number (numbers only, or "-" if none)'
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Company Name *</span>
+                      <input
+                        type="text"
+                        value={editDealerCompany}
+                        onChange={(e) => {
+                          setEditDealerCompany(e.target.value);
+                          setEditDealerError('');
+                        }}
+                        placeholder="Enter company name"
+                        required
+                      />
+                    </label>
+
+                    {editDealerExtraFields.length > 0 && (
+                      <div className="dynamic-fields">
+                        {editDealerExtraFields.map((field, fieldIndex) => (
+                          <div key={field.id} className="dynamic-field-row">
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.name}
+                              onChange={(e) =>
+                                handleEditDealerExtraFieldChange(field.id, 'name', e.target.value)
+                              }
+                              placeholder={`Extra field ${fieldIndex + 1} name`}
+                              aria-label={`Extra field ${fieldIndex + 1} name`}
+                            />
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.value}
+                              onChange={(e) =>
+                                handleEditDealerExtraFieldChange(field.id, 'value', e.target.value)
+                              }
+                              placeholder="Value"
+                              aria-label={`Extra field ${fieldIndex + 1} value`}
+                            />
+                            <button
+                              type="button"
+                              className="remove-field-btn"
+                              onClick={() => handleRemoveEditDealerExtraField(field.id)}
+                              aria-label="Delete field"
                             >
-                              <input
-                                type="text"
-                                className="field-input"
-                                value={editingSizeValue}
-                                onChange={(e) => {
-                                  setEditingSizeValue(e.target.value);
-                                  setSizeError('');
-                                }}
-                                required
-                              />
-                              <button type="submit" className="product-save-btn">
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                className="product-cancel-btn"
-                                onClick={() => {
-                                  setEditingSizeIndex(null);
-                                  setSizeError('');
-                                }}
-                              >
-                                Cancel
-                              </button>
-                            </form>
-                          ) : (
-                            <>
-                              <span className="manage-item-name">{size}</span>
-                              {sizeAction === 'edit' && (
-                                <button
-                                  type="button"
-                                  className="product-action-btn"
-                                  onClick={() => {
-                                    setEditingSizeIndex(index);
-                                    setEditingSizeValue(size);
-                                    setSizeError('');
-                                  }}
-                                >
-                                  <Pencil />
-                                  <span>Edit</span>
-                                </button>
-                              )}
-                              {sizeAction === 'delete' && (
-                                <button
-                                  type="button"
-                                  className="product-action-btn product-delete-btn"
-                                  onClick={() => handleDeleteSize(index)}
-                                >
-                                  <Trash2 />
-                                  <span>Delete</span>
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      ))}
+                              <Trash2 />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="add-field-btn"
+                      onClick={handleAddEditDealerExtraField}
+                    >
+                      <Plus />
+                      <span>Add Field</span>
+                    </button>
+
+                    <div className="modal-footer">
+                      <div className="product-edit-actions">
+                        <button type="submit" className="product-save-btn">
+                          Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="product-cancel-btn"
+                          onClick={handleCancelEditDealer}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="product-action-btn product-delete-btn"
+                        onClick={() => handleDeleteDealer(activePopupDealer.id)}
+                      >
+                        <Trash2 />
+                        <span>Delete Dealer</span>
+                      </button>
                     </div>
-                  )}
+                  </form>
                 </div>
               </div>
             )}
