@@ -1,16 +1,21 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   BarChart3,
+  Check,
   ClipboardList,
+  Download,
   Eye,
   EyeOff,
   FileText,
   Globe,
   LogOut,
+  Menu,
   Moon,
   Package,
   Pencil,
   Plus,
+  Printer,
+  Receipt,
   Settings,
   ShoppingCart,
   Sun,
@@ -48,13 +53,35 @@ interface CustomField {
 interface Product {
   id: string;
   productName: string;
-  quantity: string;
   size: string;
   color: string;
-  price: string;
+  price: string; // Purchase Price
+  purchaseQuantity: string;
+  totalCost: string;
+  discountPercent: string;
+  discountPerUnit: string;
+  priceAfterDiscount: string;
+  sellingPrice: string;
+  profit: string;
+  profitPercent: string;
+  profitPerUnit: string;
+  date: string;
   extraFields: CustomField[];
   dealerId?: string;
   dealerName?: string;
+  dealerPhone?: string;
+  dealerCompany?: string;
+  createdAt: string;
+}
+
+interface ToBePurchasedItem {
+  id: string;
+  productName: string;
+  size: string;
+  color: string;
+  date: string;
+  status: 'pending' | 'purchased';
+  extraFields: CustomField[];
   createdAt: string;
 }
 
@@ -65,6 +92,56 @@ interface Dealer {
   company: string;
   extraFields: CustomField[];
   createdAt: string;
+}
+
+interface InvoiceProductItem {
+  productName: string;
+  size: string;
+  color: string;
+  purchasePrice: string;
+  purchaseQuantity: string;
+  totalCost: string;
+  extraFields: CustomField[];
+}
+
+interface PurchaseInvoice {
+  id: string;
+  invoiceNumber: string;
+  date: string;
+  dateExtraFields: CustomField[];
+  dealer: {
+    dealerName: string;
+    phoneNumber: string;
+    company: string;
+    extraFields: CustomField[];
+  };
+  items: InvoiceProductItem[];
+  totalPrice: string;
+  discountPercent: string;
+  discountPerUnit: string;
+  priceAfterDiscount: string;
+  createdAt: string;
+}
+
+interface PurchaseProductEntry {
+  entryId: string;
+  productId: string;
+  requiredProductId: string;
+  productName: string;
+  size: string;
+  color: string;
+  price: string;
+  purchaseQuantity: string;
+  sellingPrice: string;
+  sellingPricePercent: string;
+  sellingPriceMode: 'taka' | 'percent';
+  profitAmount: string;
+  profitPercent: string;
+  profitMode: 'taka' | 'percent';
+  profitPerUnitMode: 'taka' | 'percent';
+  extraFields: CustomField[];
+  error: string;
+  message: string;
 }
 
 const DEFAULT_ADMIN_ACCOUNT: AdminAccount = {
@@ -80,6 +157,8 @@ const AUTH_STORAGE_KEY = 'furious_admin_session';
 const STAFF_STORAGE_KEY = 'furious_staff_accounts';
 const PRODUCTS_STORAGE_KEY = 'furious_products';
 const DEALERS_STORAGE_KEY = 'furious_dealers';
+const TO_BE_PURCHASED_STORAGE_KEY = 'furious_to_be_purchased';
+const INVOICES_STORAGE_KEY = 'furious_invoices';
 
 function createEmptyField(): CustomField {
   return {
@@ -87,6 +166,151 @@ function createEmptyField(): CustomField {
     name: '',
     value: '',
   };
+}
+
+function createEmptyPurchaseProductEntry(): PurchaseProductEntry {
+  return {
+    entryId: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+    productId: '',
+    requiredProductId: '',
+    productName: '',
+    size: '',
+    color: '',
+    price: '',
+    purchaseQuantity: '',
+    sellingPrice: '',
+    sellingPricePercent: '',
+    sellingPriceMode: 'taka',
+    profitAmount: '',
+    profitPercent: '',
+    profitMode: 'taka',
+    profitPerUnitMode: 'taka',
+    extraFields: [],
+    error: '',
+    message: '',
+  };
+}
+
+function roundTwo(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+function sanitizeSignedDecimal(value: string): string {
+  const cleaned = value.replace(/[^0-9.-]/g, '');
+  const isNegative = cleaned.startsWith('-');
+  const unsigned = cleaned.replace(/-/g, '');
+  const firstDot = unsigned.indexOf('.');
+  const normalized =
+    firstDot === -1
+      ? unsigned
+      : unsigned.slice(0, firstDot + 1) + unsigned.slice(firstDot + 1).replace(/\./g, '');
+  return (isNegative ? '-' : '') + normalized;
+}
+
+function getEffectiveUnitPrice(purchasePrice: string, discountPercent: string): number | null {
+  const pStr = purchasePrice.trim();
+  if (!pStr || pStr === '-') return null;
+  const p = Number(pStr);
+  if (!Number.isFinite(p)) return null;
+  const dStr = discountPercent.trim();
+  const d = dStr ? Number(dStr) : 0;
+  const validDiscount = Number.isFinite(d) && d >= 0 && d <= 100 ? d : 0;
+  return p * (1 - validDiscount / 100);
+}
+
+function getNumericQty(purchaseQuantity: string): number {
+  const qStr = purchaseQuantity.trim();
+  if (!qStr || qStr === '-') return 1;
+  const q = Number(qStr);
+  return Number.isFinite(q) && q > 0 ? q : 1;
+}
+
+function computePricingFromSellingPrice(
+  purchasePrice: string,
+  sellingPrice: string,
+  purchaseQuantity = '1',
+  discountPercent = '0'
+): {
+  sellingPricePercent: string;
+  profitAmount: string;
+  profitPercent: string;
+  profitPerUnitAmount: string;
+  profitPerUnitPercent: string;
+} {
+  const effUnit = getEffectiveUnitPrice(purchasePrice, discountPercent);
+  const sStr = sellingPrice.trim();
+  if (effUnit === null || !sStr || sStr === '-') {
+    return {
+      sellingPricePercent: '',
+      profitAmount: '',
+      profitPercent: '',
+      profitPerUnitAmount: '',
+      profitPerUnitPercent: '',
+    };
+  }
+  const s = Number(sStr);
+  if (!Number.isFinite(s)) {
+    return {
+      sellingPricePercent: '',
+      profitAmount: '',
+      profitPercent: '',
+      profitPerUnitAmount: '',
+      profitPerUnitPercent: '',
+    };
+  }
+  const qty = getNumericQty(purchaseQuantity);
+  const profitPerUnit = s - effUnit;
+  const totalProfit = profitPerUnit * qty;
+  const pct = effUnit > 0 ? roundTwo((profitPerUnit / effUnit) * 100) : '';
+  return {
+    sellingPricePercent: effUnit > 0 ? roundTwo((s / effUnit) * 100) : '',
+    profitAmount: roundTwo(totalProfit),
+    profitPercent: pct,
+    profitPerUnitAmount: roundTwo(profitPerUnit),
+    profitPerUnitPercent: pct,
+  };
+}
+
+function getTodayDateString(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function computeProfit(sellingPrice: string, purchasePrice: string): string {
+  const s = sellingPrice.trim();
+  const p = purchasePrice.trim();
+  if (!s || !p) return '';
+  if (s === '-' || p === '-') return '-';
+  const sellNum = Number(s);
+  const buyNum = Number(p);
+  if (!Number.isFinite(sellNum) || !Number.isFinite(buyNum)) return '';
+  const diff = Math.round((sellNum - buyNum) * 100) / 100;
+  return String(diff);
+}
+
+function sanitizePercentage(value: string): string {
+  const cleaned = value.replace(/[^0-9.]/g, '');
+  const firstDot = cleaned.indexOf('.');
+  const normalized =
+    firstDot === -1
+      ? cleaned
+      : cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+  if (!normalized) return '';
+  const num = Number(normalized);
+  if (Number.isFinite(num) && num > 100) return '100';
+  return normalized;
+}
+
+function computePriceAfterDiscount(totalBeforeDiscount: number, discountPercent: string): string {
+  const trimmed = discountPercent.trim();
+  if (!trimmed) return '';
+  const pct = Number(trimmed);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return '';
+  const after = Math.round(totalBeforeDiscount * (1 - pct / 100) * 100) / 100;
+  return String(after);
 }
 
 function sanitizeNumericOrHyphen(value: string): string {
@@ -99,9 +323,125 @@ function isValidNumericOrHyphen(value: string): boolean {
   return value === '-' || /^[0-9]+$/.test(value);
 }
 
+function sanitizeDecimalOrHyphen(value: string): string {
+  const trimmed = value.trim();
+  if (/^-+$/.test(trimmed)) return '-';
+  const cleaned = value.replace(/[^0-9.]/g, '');
+  const firstDot = cleaned.indexOf('.');
+  if (firstDot === -1) return cleaned;
+  return cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, '');
+}
+
+function isValidDecimalOrHyphen(value: string): boolean {
+  return value === '-' || /^[0-9]+(\.[0-9]+)?$/.test(value);
+}
+
+function computeTotalCost(unitPrice: string, purchaseQuantity: string): string {
+  const p = unitPrice.trim();
+  const q = purchaseQuantity.trim();
+  if (!p || !q) return '';
+  if (p === '-' || q === '-') return '-';
+  const priceNum = Number(p);
+  const qtyNum = Number(q);
+  if (!Number.isFinite(priceNum) || !Number.isFinite(qtyNum)) return '';
+  const total = Math.round(priceNum * qtyNum * 100) / 100;
+  return String(total);
+}
+
 function formatExcelCell(value: string | undefined): string {
   const trimmed = (value ?? '').trim();
   return trimmed ? trimmed : '-';
+}
+
+function formatPercentCell(value: string | undefined): string {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed || trimmed === '-') return '-';
+  return trimmed.endsWith('%') ? trimmed : `${trimmed}%`;
+}
+
+function formatTakaCell(value: string | undefined): string {
+  const trimmed = (value ?? '').trim();
+  if (!trimmed || trimmed === '-') return '-';
+  return trimmed.startsWith('৳') ? trimmed : `৳ ${trimmed}`;
+}
+
+function normalizeExtraFieldsSignature(fields: CustomField[]): string {
+  return fields
+    .map((f) => `${f.name.trim().toLowerCase()}=${f.value.trim().toLowerCase()}`)
+    .filter((entry) => entry !== '=')
+    .sort()
+    .join('|');
+}
+
+function isSameDealerDetails(
+  a: { dealerName: string; phoneNumber: string; company: string; extraFields: CustomField[] },
+  b: { dealerName: string; phoneNumber: string; company: string; extraFields: CustomField[] }
+): boolean {
+  return (
+    a.dealerName.trim().toLowerCase() === b.dealerName.trim().toLowerCase() &&
+    a.phoneNumber.trim().toLowerCase() === b.phoneNumber.trim().toLowerCase() &&
+    a.company.trim().toLowerCase() === b.company.trim().toLowerCase() &&
+    normalizeExtraFieldsSignature(a.extraFields) === normalizeExtraFieldsSignature(b.extraFields)
+  );
+}
+
+function isSameProductDetails(
+  a: {
+    productName: string;
+    size: string;
+    color: string;
+    price: string;
+    purchaseQuantity: string;
+    sellingPrice: string;
+    date: string;
+    extraFields: CustomField[];
+  },
+  b: {
+    productName: string;
+    size: string;
+    color: string;
+    price: string;
+    purchaseQuantity: string;
+    sellingPrice: string;
+    date: string;
+    extraFields: CustomField[];
+  }
+): boolean {
+  return (
+    a.productName.trim().toLowerCase() === b.productName.trim().toLowerCase() &&
+    a.size.trim().toLowerCase() === b.size.trim().toLowerCase() &&
+    a.color.trim().toLowerCase() === b.color.trim().toLowerCase() &&
+    a.price.trim().toLowerCase() === b.price.trim().toLowerCase() &&
+    a.purchaseQuantity.trim().toLowerCase() === b.purchaseQuantity.trim().toLowerCase() &&
+    a.sellingPrice.trim().toLowerCase() === b.sellingPrice.trim().toLowerCase() &&
+    a.date.trim().toLowerCase() === b.date.trim().toLowerCase() &&
+    normalizeExtraFieldsSignature(a.extraFields) === normalizeExtraFieldsSignature(b.extraFields)
+  );
+}
+
+function isSameToBePurchasedDetails(
+  a: {
+    productName: string;
+    size: string;
+    color: string;
+    date: string;
+    extraFields: CustomField[];
+  },
+  b: {
+    productName: string;
+    size: string;
+    color: string;
+    date: string;
+    extraFields: CustomField[];
+  }
+): boolean {
+  return (
+    a.productName.trim().toLowerCase() === b.productName.trim().toLowerCase() &&
+    a.size.trim().toLowerCase() === b.size.trim().toLowerCase() &&
+    a.color.trim().toLowerCase() === b.color.trim().toLowerCase() &&
+    a.date.trim().toLowerCase() === b.date.trim().toLowerCase() &&
+    normalizeExtraFieldsSignature(a.extraFields) === normalizeExtraFieldsSignature(b.extraFields)
+  );
 }
 
 function loadProducts(): Product[] {
@@ -115,18 +455,79 @@ function loadProducts(): Product[] {
       if (!item || typeof item !== 'object') continue;
       const record = item as Record<string, unknown>;
       if (typeof record.productName === 'string') {
+        const loadedPrice = typeof record.price === 'string' ? record.price : '';
+        const loadedPurchaseQty =
+          typeof record.purchaseQuantity === 'string' && record.purchaseQuantity.trim()
+            ? record.purchaseQuantity
+            : typeof record.quantity === 'string'
+              ? record.quantity
+              : '';
+        const loadedTotalCost =
+          typeof record.totalCost === 'string'
+            ? record.totalCost
+            : computeTotalCost(loadedPrice, loadedPurchaseQty);
+        const loadedDiscountPercent =
+          typeof record.discountPercent === 'string' ? record.discountPercent : '';
+        const loadedSellingPrice =
+          typeof record.sellingPrice === 'string' ? record.sellingPrice : '';
+        const derived = computePricingFromSellingPrice(
+          loadedPrice,
+          loadedSellingPrice,
+          loadedPurchaseQty,
+          loadedDiscountPercent || '0'
+        );
+        const loadedProfit =
+          typeof record.profit === 'string' && record.profit.trim()
+            ? record.profit
+            : derived.profitAmount || computeProfit(loadedSellingPrice, loadedPrice);
+        const loadedProfitPercent =
+          typeof record.profitPercent === 'string' && record.profitPercent.trim()
+            ? record.profitPercent
+            : derived.profitPercent;
+        const loadedProfitPerUnit =
+          typeof record.profitPerUnit === 'string' && record.profitPerUnit.trim()
+            ? record.profitPerUnit
+            : derived.profitPerUnitAmount;
+        const pNum = Number(loadedPrice.trim());
+        const dNum = Number(loadedDiscountPercent.trim());
+        const totalNum = Number(loadedTotalCost.trim());
+        const loadedDiscountPerUnit =
+          typeof record.discountPerUnit === 'string' && record.discountPerUnit.trim()
+            ? record.discountPerUnit
+            : loadedDiscountPercent.trim() && Number.isFinite(pNum) && Number.isFinite(dNum)
+              ? roundTwo((pNum * dNum) / 100)
+              : '';
+        const loadedPriceAfterDiscount =
+          typeof record.priceAfterDiscount === 'string' && record.priceAfterDiscount.trim()
+            ? record.priceAfterDiscount
+            : loadedDiscountPercent.trim() && Number.isFinite(totalNum) && Number.isFinite(dNum)
+              ? computePriceAfterDiscount(totalNum, loadedDiscountPercent)
+              : '';
+        const loadedDate = typeof record.date === 'string' ? record.date : '';
         migrated.push({
           id: typeof record.id === 'string' ? record.id : String(Date.now()),
           productName: record.productName,
-          quantity: typeof record.quantity === 'string' ? record.quantity : '',
           size: typeof record.size === 'string' ? record.size : '',
           color: typeof record.color === 'string' ? record.color : '',
-          price: typeof record.price === 'string' ? record.price : '',
+          price: loadedPrice,
+          purchaseQuantity: loadedPurchaseQty,
+          totalCost: loadedTotalCost,
+          discountPercent: loadedDiscountPercent,
+          discountPerUnit: loadedDiscountPerUnit,
+          priceAfterDiscount: loadedPriceAfterDiscount,
+          sellingPrice: loadedSellingPrice,
+          profit: loadedProfit,
+          profitPercent: loadedProfitPercent,
+          profitPerUnit: loadedProfitPerUnit,
+          date: loadedDate,
           extraFields: Array.isArray(record.extraFields)
             ? (record.extraFields as CustomField[])
             : [],
           dealerId: typeof record.dealerId === 'string' ? record.dealerId : undefined,
           dealerName: typeof record.dealerName === 'string' ? record.dealerName : undefined,
+          dealerPhone: typeof record.dealerPhone === 'string' ? record.dealerPhone : undefined,
+          dealerCompany:
+            typeof record.dealerCompany === 'string' ? record.dealerCompany : undefined,
           createdAt:
             typeof record.createdAt === 'string' ? record.createdAt : new Date().toISOString(),
         });
@@ -134,17 +535,54 @@ function loadProducts(): Product[] {
         const legacyFields = record.fields as CustomField[];
         const getLegacy = (key: string) =>
           legacyFields.find((f) => f.name.trim().toLowerCase() === key)?.value ?? '';
-        const reserved = new Set(['name', 'product name', 'in stock', 'quantity', 'size', 'color', 'price']);
+        const reserved = new Set([
+          'name',
+          'product name',
+          'in stock',
+          'quantity',
+          'size',
+          'color',
+          'price',
+          'unit price',
+          'purchase price',
+          'purchase quantity',
+          'total cost',
+          'selling price',
+          'profit',
+          'date',
+        ]);
         const extras = legacyFields.filter(
           (f) => !reserved.has(f.name.trim().toLowerCase())
+        );
+        const legacyPrice =
+          getLegacy('purchase price') || getLegacy('unit price') || getLegacy('price');
+        const legacyPurchaseQty = sanitizeNumericOrHyphen(
+          getLegacy('purchase quantity') || getLegacy('quantity') || getLegacy('in stock')
+        );
+        const legacySellingPrice = getLegacy('selling price');
+        const legacyDerived = computePricingFromSellingPrice(
+          legacyPrice,
+          legacySellingPrice,
+          legacyPurchaseQty,
+          '0'
         );
         migrated.push({
           id: typeof record.id === 'string' ? record.id : String(Date.now()),
           productName: getLegacy('product name') || getLegacy('name'),
-          quantity: sanitizeNumericOrHyphen(getLegacy('quantity') || getLegacy('in stock')),
           size: getLegacy('size'),
           color: getLegacy('color'),
-          price: getLegacy('price'),
+          price: legacyPrice,
+          purchaseQuantity: legacyPurchaseQty,
+          totalCost:
+            getLegacy('total cost') || computeTotalCost(legacyPrice, legacyPurchaseQty),
+          discountPercent: '',
+          discountPerUnit: '',
+          priceAfterDiscount: '',
+          sellingPrice: legacySellingPrice,
+          profit: getLegacy('profit') || legacyDerived.profitAmount,
+          profitPercent: legacyDerived.profitPercent,
+          profitPerUnit: legacyDerived.profitPerUnitAmount,
+          date: getLegacy('date'),
           extraFields: extras,
           createdAt:
             typeof record.createdAt === 'string' ? record.createdAt : new Date().toISOString(),
@@ -155,6 +593,225 @@ function loadProducts(): Product[] {
   } catch {
     return [];
   }
+}
+
+function loadToBePurchased(): ToBePurchasedItem[] {
+  try {
+    const raw = localStorage.getItem(TO_BE_PURCHASED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        id: typeof item.id === 'string' ? item.id : String(Date.now()),
+        productName: typeof item.productName === 'string' ? item.productName : '',
+        size: typeof item.size === 'string' ? item.size : '',
+        color: typeof item.color === 'string' ? item.color : '',
+        date: typeof item.date === 'string' ? item.date : '',
+        status: item.status === 'purchased' ? 'purchased' : 'pending',
+        extraFields: Array.isArray(item.extraFields) ? (item.extraFields as CustomField[]) : [],
+        createdAt:
+          typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function loadInvoices(): PurchaseInvoice[] {
+  try {
+    const raw = localStorage.getItem(INVOICES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PurchaseInvoice[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildInvoiceDocumentHtml(invoice: PurchaseInvoice): string {
+  const dealerExtrasHtml = invoice.dealer.extraFields
+    .filter((f) => f.name.trim() || f.value.trim())
+    .map(
+      (f) =>
+        `<div><span class="label">${escapeHtml(f.name || 'Detail')}:</span> ${escapeHtml(
+          f.value || '-'
+        )}</div>`
+    )
+    .join('');
+
+  const dateExtrasHtml = invoice.dateExtraFields
+    .filter((f) => f.name.trim() || f.value.trim())
+    .map(
+      (f) =>
+        `<div><span class="label">${escapeHtml(f.name || 'Detail')}:</span> ${escapeHtml(
+          f.value || '-'
+        )}</div>`
+    )
+    .join('');
+
+  const rowsHtml = invoice.items
+    .map((item, idx) => {
+      const extras = item.extraFields
+        .filter((f) => f.name.trim() || f.value.trim())
+        .map((f) => `${escapeHtml(f.name || 'Extra')}: ${escapeHtml(f.value || '-')}`)
+        .join(' | ');
+      return `<tr>
+        <td class="num">${idx + 1}</td>
+        <td>
+          <strong>${escapeHtml(item.productName)}</strong>
+          ${extras ? `<div class="sub">${extras}</div>` : ''}
+        </td>
+        <td>${escapeHtml(formatExcelCell(item.size))}</td>
+        <td>${escapeHtml(formatExcelCell(item.color))}</td>
+        <td>${escapeHtml(formatTakaCell(item.purchasePrice))}</td>
+        <td>${escapeHtml(formatExcelCell(item.purchaseQuantity))}</td>
+        <td class="right"><strong>${escapeHtml(formatTakaCell(item.totalCost))}</strong></td>
+      </tr>`;
+    })
+    .join('');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Invoice ${escapeHtml(invoice.invoiceNumber)} - Axelon</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #0f172a; padding: 32px; background: #ffffff; }
+    .invoice { max-width: 780px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-box { width: 34px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #0c234b, #1d4ed8, #38bdf8); color: #fff; font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+    .brand-name { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
+    .meta { text-align: right; font-size: 13px; color: #475569; line-height: 1.6; }
+    .meta strong { color: #0f172a; font-size: 15px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 22px; font-size: 13px; line-height: 1.6; }
+    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; }
+    .box h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 8px; }
+    .label { color: #64748b; font-weight: 500; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 22px; font-size: 13px; }
+    th, td { padding: 10px 12px; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-weight: 700; }
+    td.num, th.num { text-align: center; width: 42px; }
+    td.right, th.right { text-align: right; }
+    .sub { font-size: 11px; color: #64748b; margin-top: 3px; }
+    .totals { margin-left: auto; width: 290px; font-size: 14px; }
+    .total-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #e2e8f0; }
+    .total-row.final { border-bottom: none; border-top: 2px solid #0f172a; margin-top: 6px; padding-top: 10px; font-size: 16px; font-weight: 700; }
+    @media print { body { padding: 0; } .invoice { border: none; } }
+  </style>
+</head>
+<body>
+  <div class="invoice">
+    <div class="header">
+      <div class="brand">
+        <div class="brand-box">A</div>
+        <div class="brand-name">Axelon</div>
+      </div>
+      <div class="meta">
+        <div><strong>PURCHASE INVOICE</strong></div>
+        <div>Invoice No: <strong>${escapeHtml(invoice.invoiceNumber)}</strong></div>
+        <div>Date: ${escapeHtml(formatExcelCell(invoice.date))}</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="box">
+        <h3>Dealer Information</h3>
+        <div><span class="label">Dealer Name:</span> ${escapeHtml(formatExcelCell(invoice.dealer.dealerName))}</div>
+        <div><span class="label">Phone:</span> ${escapeHtml(formatExcelCell(invoice.dealer.phoneNumber))}</div>
+        <div><span class="label">Company:</span> ${escapeHtml(formatExcelCell(invoice.dealer.company))}</div>
+        ${dealerExtrasHtml}
+      </div>
+      <div class="box">
+        <h3>Purchase Details</h3>
+        <div><span class="label">Purchase Date:</span> ${escapeHtml(formatExcelCell(invoice.date))}</div>
+        <div><span class="label">Total Items:</span> ${invoice.items.length}</div>
+        ${dateExtrasHtml}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th class="num">#</th>
+          <th>Product</th>
+          <th>Size</th>
+          <th>Color</th>
+          <th>Purchase Price</th>
+          <th>Qty</th>
+          <th class="right">Total Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+    </table>
+
+    <div class="totals">
+      <div class="total-row"><span>Total Price</span><span>${escapeHtml(formatTakaCell(invoice.totalPrice))}</span></div>
+      <div class="total-row"><span>Discount</span><span>${escapeHtml(invoice.discountPercent)}%</span></div>
+      <div class="total-row"><span>Discount Per Unit</span><span>${escapeHtml(formatTakaCell(invoice.discountPerUnit))}</span></div>
+      <div class="total-row final"><span>Price After Discount</span><span>${escapeHtml(formatTakaCell(invoice.priceAfterDiscount))}</span></div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+function printInvoiceDocument(invoice: PurchaseInvoice): void {
+  const html = buildInvoiceDocumentHtml(invoice);
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    document.body.removeChild(iframe);
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    }, 1000);
+  }, 150);
+}
+
+function downloadInvoiceDocument(invoice: PurchaseInvoice): void {
+  const html = buildInvoiceDocumentHtml(invoice);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${invoice.invoiceNumber}.html`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function loadDealers(): Dealer[] {
@@ -204,6 +861,13 @@ export default function App() {
   const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>(loadStaffAccounts);
   const [products, setProducts] = useState<Product[]>(loadProducts);
   const [dealers, setDealers] = useState<Dealer[]>(loadDealers);
+  const [toBePurchasedItems, setToBePurchasedItems] = useState<ToBePurchasedItem[]>(
+    loadToBePurchased
+  );
+  const [invoices, setInvoices] = useState<PurchaseInvoice[]>(loadInvoices);
+  const [invoicesAction, setInvoicesAction] = useState<'delete' | null>(null);
+  const [congratsInvoice, setCongratsInvoice] = useState<PurchaseInvoice | null>(null);
+  const [activeInvoicePopup, setActiveInvoicePopup] = useState<PurchaseInvoice | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(AUTH_STORAGE_KEY);
@@ -216,12 +880,13 @@ export default function App() {
   });
 
   // Navigation state
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activePage, setActivePage] = useState<
     'home' | 'analytics' | 'products' | 'purchase' | 'staff' | 'settings'
   >('home');
-  const [activePurchaseTab, setActivePurchaseTab] = useState<'purchase-form' | 'dealer' | null>(
-    null
-  );
+  const [activePurchaseTab, setActivePurchaseTab] = useState<
+    'purchase-form' | 'dealer' | 'invoices' | null
+  >(null);
   const [dealerAction, setDealerAction] = useState<'add' | 'edit' | 'delete' | null>(null);
   const [dealerName, setDealerName] = useState('');
   const [dealerPhone, setDealerPhone] = useState('');
@@ -245,31 +910,54 @@ export default function App() {
   const [purchaseDealerError, setPurchaseDealerError] = useState('');
   const [purchaseDealerMessage, setPurchaseDealerMessage] = useState('');
 
-  // Purchase Form — Section 2 (Product) state
-  const [purchaseProductId, setPurchaseProductId] = useState('');
-  const [purchaseProductName, setPurchaseProductName] = useState('');
-  const [purchaseProductQuantity, setPurchaseProductQuantity] = useState('');
-  const [purchaseProductSize, setPurchaseProductSize] = useState('');
-  const [purchaseProductColor, setPurchaseProductColor] = useState('');
-  const [purchaseProductPrice, setPurchaseProductPrice] = useState('');
-  const [purchaseProductExtraFields, setPurchaseProductExtraFields] = useState<CustomField[]>([]);
-  const [purchaseProductError, setPurchaseProductError] = useState('');
-  const [purchaseProductMessage, setPurchaseProductMessage] = useState('');
+  // Purchase Form — Section 2 (Multiple Products), Section 3 (Pricing & Profit), Section 4 (Date), Section 5 (Discount)
+  const [purchaseProductEntries, setPurchaseProductEntries] = useState<PurchaseProductEntry[]>(() => [
+    createEmptyPurchaseProductEntry(),
+  ]);
+  const [purchasePricingExtraFields, setPurchasePricingExtraFields] = useState<CustomField[]>([]);
+  const [purchaseDate, setPurchaseDate] = useState<string>(getTodayDateString);
+  const [purchaseDateExtraFields, setPurchaseDateExtraFields] = useState<CustomField[]>([]);
+  const [purchaseDateError, setPurchaseDateError] = useState('');
+  const [purchaseDiscount, setPurchaseDiscount] = useState('');
+  const [purchaseDiscountError, setPurchaseDiscountError] = useState('');
   const [purchaseFormError, setPurchaseFormError] = useState('');
   const [purchaseFormMessage, setPurchaseFormMessage] = useState('');
 
   // Products page state
   const [activeProductsTab, setActiveProductsTab] = useState<
-    'all-products' | 'to-be-purchased' | null
+    'all-products' | 'to-be-purchased' | 'to-be-purchased-list' | null
   >(null);
   const [allProductsAction, setAllProductsAction] = useState<'edit' | 'delete' | null>(null);
-  const [toBePurchasedAction, setToBePurchasedAction] = useState<'edit' | 'delete' | null>(null);
+  const [toBePurchasedAction, setToBePurchasedAction] = useState<'add' | 'edit' | 'delete' | null>(
+    null
+  );
+  const [toBePurchasedListAction, setToBePurchasedListAction] = useState<'edit' | 'delete' | null>(
+    null
+  );
+  const [tbpName, setTbpName] = useState('');
+  const [tbpSize, setTbpSize] = useState('');
+  const [tbpColor, setTbpColor] = useState('');
+  const [tbpDate, setTbpDate] = useState<string>(getTodayDateString);
+  const [tbpExtraFields, setTbpExtraFields] = useState<CustomField[]>([]);
+  const [tbpError, setTbpError] = useState('');
+  const [tbpMessage, setTbpMessage] = useState('');
+  const [editingTbpId, setEditingTbpId] = useState<string | null>(null);
+  const [editTbpName, setEditTbpName] = useState('');
+  const [editTbpSize, setEditTbpSize] = useState('');
+  const [editTbpColor, setEditTbpColor] = useState('');
+  const [editTbpDate, setEditTbpDate] = useState('');
+  const [editTbpExtraFields, setEditTbpExtraFields] = useState<CustomField[]>([]);
+  const [editTbpError, setEditTbpError] = useState('');
+
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [editProductName, setEditProductName] = useState('');
-  const [editProductQuantity, setEditProductQuantity] = useState('');
   const [editProductSize, setEditProductSize] = useState('');
   const [editProductColor, setEditProductColor] = useState('');
   const [editProductPrice, setEditProductPrice] = useState('');
+  const [editProductPurchaseQty, setEditProductPurchaseQty] = useState('');
+  const [editProductDiscount, setEditProductDiscount] = useState('');
+  const [editProductSellingPrice, setEditProductSellingPrice] = useState('');
+  const [editProductDate, setEditProductDate] = useState('');
   const [editProductExtraFields, setEditProductExtraFields] = useState<CustomField[]>([]);
   const [editProductError, setEditProductError] = useState('');
   const [activeSettingsTab, setActiveSettingsTab] = useState<'my-account' | null>(null);
@@ -311,9 +999,24 @@ export default function App() {
   }, [darkMode]);
 
   useEffect(() => {
-    if (!editingDealerId && !editingProductId) return;
+    if (
+      !editingDealerId &&
+      !editingProductId &&
+      !editingTbpId &&
+      !congratsInvoice &&
+      !activeInvoicePopup &&
+      !mobileNavOpen
+    ) {
+      return;
+    }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (activeInvoicePopup) {
+          setActiveInvoicePopup(null);
+        }
+        if (congratsInvoice) {
+          setCongratsInvoice(null);
+        }
         if (editingDealerId) {
           setEditingDealerId(null);
           setEditDealerError('');
@@ -322,11 +1025,25 @@ export default function App() {
           setEditingProductId(null);
           setEditProductError('');
         }
+        if (editingTbpId) {
+          setEditingTbpId(null);
+          setEditTbpError('');
+        }
+        if (mobileNavOpen) {
+          setMobileNavOpen(false);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingDealerId, editingProductId]);
+  }, [
+    editingDealerId,
+    editingProductId,
+    editingTbpId,
+    congratsInvoice,
+    activeInvoicePopup,
+    mobileNavOpen,
+  ]);
 
   const handleSignIn = (e: FormEvent) => {
     e.preventDefault();
@@ -443,11 +1160,16 @@ export default function App() {
     setActiveProductsTab(null);
     setAllProductsAction(null);
     setToBePurchasedAction(null);
+    setToBePurchasedListAction(null);
     setActivePurchaseTab(null);
     setDealerAction(null);
     setEditingDealerId(null);
     setEditingProductId(null);
     setEditProductError('');
+    setEditingTbpId(null);
+    setEditTbpError('');
+    setTbpError('');
+    setTbpMessage('');
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
   };
@@ -468,8 +1190,8 @@ export default function App() {
     setEditProductError('');
     setPurchaseDealerError('');
     setPurchaseDealerMessage('');
-    setPurchaseProductError('');
-    setPurchaseProductMessage('');
+    setPurchaseProductEntries((prev) => prev.map((entry) => ({ ...entry, error: '', message: '' })));
+    setPurchaseDiscountError('');
     setPurchaseFormError('');
     setPurchaseFormMessage('');
     setActiveProductsTab(null);
@@ -483,8 +1205,7 @@ export default function App() {
     setEditingDealerId(null);
     setPurchaseDealerError('');
     setPurchaseDealerMessage('');
-    setPurchaseProductError('');
-    setPurchaseProductMessage('');
+    setPurchaseDiscountError('');
     setPurchaseFormError('');
     setPurchaseFormMessage('');
     if (purchaseDealerId) {
@@ -498,19 +1219,26 @@ export default function App() {
         setPurchaseDealerId('');
       }
     }
-    if (purchaseProductId) {
-      const latestProduct = products.find((p) => p.id === purchaseProductId);
-      if (latestProduct) {
-        setPurchaseProductName(latestProduct.productName);
-        setPurchaseProductQuantity(latestProduct.quantity);
-        setPurchaseProductSize(latestProduct.size);
-        setPurchaseProductColor(latestProduct.color);
-        setPurchaseProductPrice(latestProduct.price);
-        setPurchaseProductExtraFields(latestProduct.extraFields.map((f) => ({ ...f })));
-      } else {
-        setPurchaseProductId('');
-      }
-    }
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => {
+        if (!entry.productId) return { ...entry, error: '', message: '' };
+        const latestProduct = products.find((p) => p.id === entry.productId);
+        if (!latestProduct) return { ...entry, productId: '', error: '', message: '' };
+        return {
+          ...entry,
+          productName: latestProduct.productName,
+          size: latestProduct.size,
+          color: latestProduct.color,
+          price: latestProduct.price,
+          purchaseQuantity: latestProduct.purchaseQuantity,
+          sellingPrice: latestProduct.sellingPrice,
+          extraFields: latestProduct.extraFields.map((f) => ({ ...f })),
+          error: '',
+          message: '',
+        };
+      })
+    );
+    setPurchaseDateError('');
   };
 
   const handleSelectPurchaseDealer = (selectedId: string) => {
@@ -593,6 +1321,22 @@ export default function App() {
 
     const existing = purchaseDealerId ? dealers.find((d) => d.id === purchaseDealerId) : undefined;
 
+    const duplicateDealer = dealers.some(
+      (d) =>
+        d.id !== existing?.id &&
+        isSameDealerDetails(d, {
+          dealerName: cleanName,
+          phoneNumber: cleanPhone,
+          company: cleanCompany,
+          extraFields: cleanedExtraFields,
+        })
+    );
+    if (duplicateDealer) {
+      setPurchaseDealerError('Warning: A dealer with the exact same details already exists.');
+      setPurchaseDealerMessage('');
+      return null;
+    }
+
     if (existing) {
       const updatedDealer: Dealer = {
         ...existing,
@@ -632,99 +1376,393 @@ export default function App() {
     return { dealer: newDealer, isUpdate: false };
   };
 
-  const handleSavePurchaseDealer = () => {
+  // Purchase Form — Section 2 (Multiple Products) handlers
+  const handleAddPurchaseProductEntry = () => {
+    setPurchaseProductEntries((prev) => [...prev, createEmptyPurchaseProductEntry()]);
     setPurchaseFormError('');
     setPurchaseFormMessage('');
-    const result = upsertPurchaseDealer();
-    if (!result) return;
-    setPurchaseDealerMessage(
-      result.isUpdate
-        ? 'Dealer details updated in Dealer list.'
-        : 'Dealer created and saved to Dealer list.'
-    );
   };
 
-  // Purchase Form — Section 2 (Product) handlers
-  const handleSelectPurchaseProduct = (selectedId: string) => {
-    setPurchaseProductError('');
-    setPurchaseProductMessage('');
+  const handleRemovePurchaseProductEntry = (entryId: string) => {
+    setPurchaseProductEntries((prev) =>
+      prev.length > 1 ? prev.filter((e) => e.entryId !== entryId) : prev
+    );
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleSelectPurchaseProduct = (entryId: string, selectedId: string) => {
     setPurchaseFormError('');
     setPurchaseFormMessage('');
     if (!selectedId) {
-      setPurchaseProductId('');
-      setPurchaseProductName('');
-      setPurchaseProductQuantity('');
-      setPurchaseProductSize('');
-      setPurchaseProductColor('');
-      setPurchaseProductPrice('');
-      setPurchaseProductExtraFields([]);
+      setPurchaseProductEntries((prev) =>
+        prev.map((entry) =>
+          entry.entryId === entryId
+            ? {
+              ...entry,
+              productId: '',
+              requiredProductId: '',
+              productName: '',
+              size: '',
+              color: '',
+              price: '',
+              purchaseQuantity: '',
+              sellingPrice: '',
+              sellingPricePercent: '',
+              profitAmount: '',
+              profitPercent: '',
+              extraFields: [],
+              error: '',
+              message: '',
+            }
+            : entry
+        )
+      );
       return;
     }
 
     const found = products.find((p) => p.id === selectedId);
     if (!found) return;
-    setPurchaseProductId(found.id);
-    setPurchaseProductName(found.productName);
-    setPurchaseProductQuantity(found.quantity);
-    setPurchaseProductSize(found.size);
-    setPurchaseProductColor(found.color);
-    setPurchaseProductPrice(found.price);
-    setPurchaseProductExtraFields(found.extraFields.map((f) => ({ ...f })));
+    const derived = computePricingFromSellingPrice(
+      found.price,
+      found.sellingPrice,
+      found.purchaseQuantity,
+      purchaseDiscount
+    );
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) =>
+        entry.entryId === entryId
+          ? {
+            ...entry,
+            productId: found.id,
+            requiredProductId: '',
+            productName: found.productName,
+            size: found.size,
+            color: found.color,
+            price: found.price,
+            purchaseQuantity: found.purchaseQuantity,
+            sellingPrice: found.sellingPrice,
+            sellingPricePercent: derived.sellingPricePercent,
+            profitAmount: derived.profitAmount,
+            profitPercent: derived.profitPercent,
+            extraFields: found.extraFields.map((f) => ({ ...f })),
+            error: '',
+            message: '',
+          }
+          : entry
+      )
+    );
   };
 
-  const handleAddPurchaseProductExtraField = () => {
-    setPurchaseProductExtraFields((prev) => [...prev, createEmptyField()]);
-    setPurchaseProductError('');
-    setPurchaseProductMessage('');
+  const handleSelectRequiredProduct = (entryId: string, selectedId: string) => {
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    if (!selectedId) {
+      setPurchaseProductEntries((prev) =>
+        prev.map((entry) =>
+          entry.entryId === entryId
+            ? {
+              ...entry,
+              requiredProductId: '',
+              productName: '',
+              size: '',
+              color: '',
+              extraFields: [],
+              error: '',
+              message: '',
+            }
+            : entry
+        )
+      );
+      return;
+    }
+
+    const found = toBePurchasedItems.find((item) => item.id === selectedId);
+    if (!found) return;
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) =>
+        entry.entryId === entryId
+          ? {
+            ...entry,
+            productId: '',
+            requiredProductId: found.id,
+            productName: found.productName,
+            size: found.size,
+            color: found.color,
+            extraFields: found.extraFields.map((f) => ({ ...f })),
+            error: '',
+            message: '',
+          }
+          : entry
+      )
+    );
+  };
+
+  const handleUpdatePurchaseProductField = (
+    entryId: string,
+    field: 'productName' | 'size' | 'color' | 'price' | 'purchaseQuantity' | 'sellingPrice',
+    val: string
+  ) => {
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.entryId !== entryId) return entry;
+        if (field === 'price') {
+          const derived = computePricingFromSellingPrice(
+            val,
+            entry.sellingPrice,
+            entry.purchaseQuantity,
+            purchaseDiscount
+          );
+          return {
+            ...entry,
+            price: val,
+            sellingPricePercent: derived.sellingPricePercent,
+            profitAmount: derived.profitAmount,
+            profitPercent: derived.profitPercent,
+            error: '',
+            message: '',
+          };
+        }
+        if (field === 'purchaseQuantity') {
+          const derived = computePricingFromSellingPrice(
+            entry.price,
+            entry.sellingPrice,
+            val,
+            purchaseDiscount
+          );
+          return {
+            ...entry,
+            purchaseQuantity: val,
+            sellingPricePercent: derived.sellingPricePercent,
+            profitAmount: derived.profitAmount,
+            profitPercent: derived.profitPercent,
+            error: '',
+            message: '',
+          };
+        }
+        if (field === 'sellingPrice') {
+          const derived = computePricingFromSellingPrice(
+            entry.price,
+            val,
+            entry.purchaseQuantity,
+            purchaseDiscount
+          );
+          return {
+            ...entry,
+            sellingPrice: val,
+            sellingPricePercent: derived.sellingPricePercent,
+            profitAmount: derived.profitAmount,
+            profitPercent: derived.profitPercent,
+            error: '',
+            message: '',
+          };
+        }
+        return { ...entry, [field]: val, error: '', message: '' };
+      })
+    );
     setPurchaseFormError('');
     setPurchaseFormMessage('');
   };
 
-  const handleRemovePurchaseProductExtraField = (id: string) => {
-    setPurchaseProductExtraFields((prev) => prev.filter((f) => f.id !== id));
-    setPurchaseProductError('');
-    setPurchaseProductMessage('');
+  const handleUpdateSellingPricePercent = (entryId: string, rawVal: string) => {
+    const cleaned = sanitizeDecimalOrHyphen(rawVal);
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.entryId !== entryId) return entry;
+        const effUnit = getEffectiveUnitPrice(entry.price, purchaseDiscount);
+        const pct = Number(cleaned);
+        if (!cleaned || cleaned === '-' || !Number.isFinite(pct) || effUnit === null || effUnit <= 0) {
+          return { ...entry, sellingPricePercent: cleaned, error: '', message: '' };
+        }
+        const qty = getNumericQty(entry.purchaseQuantity);
+        const sell = (effUnit * pct) / 100;
+        const profitPerUnit = sell - effUnit;
+        const totalProfit = profitPerUnit * qty;
+        return {
+          ...entry,
+          sellingPricePercent: cleaned,
+          sellingPrice: roundTwo(sell),
+          profitAmount: roundTwo(totalProfit),
+          profitPercent: roundTwo((profitPerUnit / effUnit) * 100),
+          error: '',
+          message: '',
+        };
+      })
+    );
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleToggleEntryUnitMode = (
+    entryId: string,
+    modeKey: 'sellingPriceMode' | 'profitMode' | 'profitPerUnitMode',
+    nextMode: 'taka' | 'percent'
+  ) => {
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => (entry.entryId === entryId ? { ...entry, [modeKey]: nextMode } : entry))
+    );
+  };
+
+  const handleUpdatePurchaseDiscount = (rawVal: string) => {
+    const cleaned = sanitizePercentage(rawVal);
+    setPurchaseDiscount(cleaned);
+    setPurchaseDiscountError('');
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => {
+        const derived = computePricingFromSellingPrice(
+          entry.price,
+          entry.sellingPrice,
+          entry.purchaseQuantity,
+          cleaned
+        );
+        return {
+          ...entry,
+          sellingPricePercent: derived.sellingPricePercent,
+          profitAmount: derived.profitAmount,
+          profitPercent: derived.profitPercent,
+        };
+      })
+    );
+  };
+
+  const handleAddPurchaseProductExtraField = (entryId: string) => {
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) =>
+        entry.entryId === entryId
+          ? { ...entry, extraFields: [...entry.extraFields, createEmptyField()], error: '', message: '' }
+          : entry
+      )
+    );
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleRemovePurchaseProductExtraField = (entryId: string, fieldId: string) => {
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) =>
+        entry.entryId === entryId
+          ? {
+            ...entry,
+            extraFields: entry.extraFields.filter((f) => f.id !== fieldId),
+            error: '',
+            message: '',
+          }
+          : entry
+      )
+    );
     setPurchaseFormError('');
     setPurchaseFormMessage('');
   };
 
   const handlePurchaseProductExtraFieldChange = (
-    id: string,
+    entryId: string,
+    fieldId: string,
     key: 'name' | 'value',
     val: string
   ) => {
-    setPurchaseProductExtraFields((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) =>
+        entry.entryId === entryId
+          ? {
+            ...entry,
+            extraFields: entry.extraFields.map((f) =>
+              f.id === fieldId ? { ...f, [key]: val } : f
+            ),
+            error: '',
+            message: '',
+          }
+          : entry
+      )
     );
-    setPurchaseProductError('');
-    setPurchaseProductMessage('');
     setPurchaseFormError('');
     setPurchaseFormMessage('');
   };
 
-  const upsertPurchaseProduct = (linkedDealer?: {
-    id: string;
-    dealerName: string;
-  }): { product: Product; isUpdate: boolean } | null => {
-    const cleanName = purchaseProductName.trim();
-    const cleanQuantity = purchaseProductQuantity.trim();
-    const cleanSize = purchaseProductSize.trim();
-    const cleanColor = purchaseProductColor.trim();
-    const cleanPrice = purchaseProductPrice.trim();
+  const validateAndBuildProduct = (
+    entry: PurchaseProductEntry,
+    currentList: Product[],
+    options?: {
+      linkedDealer?: {
+        id: string;
+        dealerName: string;
+        phoneNumber: string;
+        company: string;
+      };
+      requireSellingPrice?: boolean;
+      sharedDate?: string;
+      sharedDiscount?: string;
+      sharedExtraFields?: CustomField[];
+      alwaysCreateNew?: boolean;
+    }
+  ): { error?: string; product?: Product; isUpdate?: boolean } => {
+    const cleanName = entry.productName.trim();
+    const cleanSize = entry.size.trim();
+    const cleanColor = entry.color.trim();
+    const cleanPrice = entry.price.trim();
+    const cleanPurchaseQty = entry.purchaseQuantity.trim();
+    const cleanSellingPrice = entry.sellingPrice.trim();
+    const cleanDate = (options?.sharedDate ?? purchaseDate).trim();
+    const cleanDiscount = (options?.sharedDiscount ?? purchaseDiscount).trim();
+    const computedTotal = computeTotalCost(cleanPrice, cleanPurchaseQty);
+    const derivedPricing = computePricingFromSellingPrice(
+      cleanPrice,
+      cleanSellingPrice,
+      cleanPurchaseQty,
+      cleanDiscount
+    );
+    const computedProfit =
+      derivedPricing.profitAmount || computeProfit(cleanSellingPrice, cleanPrice);
+    const priceNum = Number(cleanPrice);
+    const totalNum = Number(computedTotal);
+    const discNum = Number(cleanDiscount);
+    const computedDiscPerUnit =
+      cleanDiscount && Number.isFinite(priceNum) && Number.isFinite(discNum)
+        ? roundTwo((priceNum * discNum) / 100)
+        : '';
+    const computedAfterDisc =
+      cleanDiscount && Number.isFinite(totalNum) && Number.isFinite(discNum)
+        ? computePriceAfterDiscount(totalNum, cleanDiscount)
+        : '';
 
-    if (!cleanName || !cleanQuantity || !cleanSize || !cleanColor || !cleanPrice) {
-      setPurchaseProductError('Product Name, Quantity, Size, Color, and Price are required.');
-      setPurchaseProductMessage('');
-      return null;
+    if (
+      !cleanName ||
+      !cleanSize ||
+      !cleanColor ||
+      !cleanPrice ||
+      !cleanPurchaseQty ||
+      !computedTotal
+    ) {
+      return {
+        error:
+          'Product Name, Size, Color, Purchase Price, Purchase Quantity, and Total Cost are required.',
+      };
     }
 
-    if (!isValidNumericOrHyphen(cleanQuantity)) {
-      setPurchaseProductError('Quantity must contain numbers only (or "-" if none).');
-      setPurchaseProductMessage('');
-      return null;
+    if (!isValidDecimalOrHyphen(cleanPrice)) {
+      return { error: 'Purchase Price must contain numbers only (or "-" if none).' };
     }
 
-    const cleanedExtraFields = purchaseProductExtraFields
+    if (!isValidNumericOrHyphen(cleanPurchaseQty)) {
+      return { error: 'Purchase Quantity must contain numbers only (or "-" if none).' };
+    }
+
+    if (options?.requireSellingPrice) {
+      if (!cleanSellingPrice) {
+        return { error: 'Selling Price is required.' };
+      }
+      if (!isValidDecimalOrHyphen(cleanSellingPrice)) {
+        return { error: 'Selling Price must contain numbers only (or "-" if none).' };
+      }
+    } else if (cleanSellingPrice && !isValidDecimalOrHyphen(cleanSellingPrice)) {
+      return { error: 'Selling Price must contain numbers only (or "-" if none).' };
+    }
+
+    const mergedExtraFields = [
+      ...entry.extraFields,
+      ...(options?.sharedExtraFields ?? []),
+    ]
       .map((f) => ({
         ...f,
         name: f.name.trim(),
@@ -732,109 +1770,342 @@ export default function App() {
       }))
       .filter((f) => f.name !== '' || f.value !== '');
 
-    const existing = purchaseProductId
-      ? products.find((p) => p.id === purchaseProductId)
-      : undefined;
+    const existing =
+      !options?.alwaysCreateNew && entry.productId
+        ? currentList.find((p) => p.id === entry.productId)
+        : undefined;
+
+    const duplicateProduct = currentList.some(
+      (p) =>
+        p.id !== existing?.id &&
+        isSameProductDetails(p, {
+          productName: cleanName,
+          size: cleanSize,
+          color: cleanColor,
+          price: cleanPrice,
+          purchaseQuantity: cleanPurchaseQty,
+          sellingPrice: cleanSellingPrice,
+          date: cleanDate,
+          extraFields: mergedExtraFields,
+        })
+    );
+    if (duplicateProduct) {
+      return { error: 'Warning: A product with the exact same details already exists.' };
+    }
+
+    const linkedDealer = options?.linkedDealer;
 
     if (existing) {
-      const updatedProduct: Product = {
-        ...existing,
+      return {
+        isUpdate: true,
+        product: {
+          ...existing,
+          productName: cleanName,
+          size: cleanSize,
+          color: cleanColor,
+          price: cleanPrice,
+          purchaseQuantity: cleanPurchaseQty,
+          totalCost: computedTotal,
+          discountPercent: cleanDiscount,
+          discountPerUnit: computedDiscPerUnit,
+          priceAfterDiscount: computedAfterDisc,
+          sellingPrice: cleanSellingPrice,
+          profit: computedProfit,
+          profitPercent: derivedPricing.profitPercent,
+          profitPerUnit: derivedPricing.profitPerUnitAmount,
+          date: cleanDate,
+          extraFields: mergedExtraFields,
+          dealerId: linkedDealer ? linkedDealer.id : existing.dealerId,
+          dealerName: linkedDealer ? linkedDealer.dealerName : existing.dealerName,
+          dealerPhone: linkedDealer ? linkedDealer.phoneNumber : existing.dealerPhone,
+          dealerCompany: linkedDealer ? linkedDealer.company : existing.dealerCompany,
+        },
+      };
+    }
+
+    return {
+      isUpdate: false,
+      product: {
+        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
         productName: cleanName,
-        quantity: cleanQuantity,
         size: cleanSize,
         color: cleanColor,
         price: cleanPrice,
-        extraFields: cleanedExtraFields,
-        dealerId: linkedDealer ? linkedDealer.id : existing.dealerId,
-        dealerName: linkedDealer ? linkedDealer.dealerName : existing.dealerName,
-      };
-      const next = products.map((p) => (p.id === existing.id ? updatedProduct : p));
-      setProducts(next);
-      localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-      setPurchaseProductName(cleanName);
-      setPurchaseProductQuantity(cleanQuantity);
-      setPurchaseProductSize(cleanSize);
-      setPurchaseProductColor(cleanColor);
-      setPurchaseProductPrice(cleanPrice);
-      setPurchaseProductExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
-      setPurchaseProductError('');
-      return { product: updatedProduct, isUpdate: true };
-    }
-
-    const newProduct: Product = {
-      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-      productName: cleanName,
-      quantity: cleanQuantity,
-      size: cleanSize,
-      color: cleanColor,
-      price: cleanPrice,
-      extraFields: cleanedExtraFields,
-      dealerId: linkedDealer?.id,
-      dealerName: linkedDealer?.dealerName,
-      createdAt: new Date().toISOString(),
+        purchaseQuantity: cleanPurchaseQty,
+        totalCost: computedTotal,
+        discountPercent: cleanDiscount,
+        discountPerUnit: computedDiscPerUnit,
+        priceAfterDiscount: computedAfterDisc,
+        sellingPrice: cleanSellingPrice,
+        profit: computedProfit,
+        profitPercent: derivedPricing.profitPercent,
+        profitPerUnit: derivedPricing.profitPerUnitAmount,
+        date: cleanDate,
+        extraFields: mergedExtraFields,
+        dealerId: linkedDealer?.id,
+        dealerName: linkedDealer?.dealerName,
+        dealerPhone: linkedDealer?.phoneNumber,
+        dealerCompany: linkedDealer?.company,
+        createdAt: new Date().toISOString(),
+      },
     };
-    const next = [...products, newProduct];
-    setProducts(next);
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-    setPurchaseProductId(newProduct.id);
-    setPurchaseProductName(cleanName);
-    setPurchaseProductQuantity(cleanQuantity);
-    setPurchaseProductSize(cleanSize);
-    setPurchaseProductColor(cleanColor);
-    setPurchaseProductPrice(cleanPrice);
-    setPurchaseProductExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
-    setPurchaseProductError('');
-    return { product: newProduct, isUpdate: false };
   };
 
-  const handleSavePurchaseProduct = () => {
+  const handleSavePurchaseProductEntry = (entryId: string) => {
     setPurchaseFormError('');
     setPurchaseFormMessage('');
+    const entry = purchaseProductEntries.find((e) => e.entryId === entryId);
+    if (!entry) return;
     const currentDealer = purchaseDealerId
       ? dealers.find((d) => d.id === purchaseDealerId)
       : undefined;
-    const result = upsertPurchaseProduct(
-      currentDealer ? { id: currentDealer.id, dealerName: currentDealer.dealerName } : undefined
-    );
-    if (!result) return;
-    setPurchaseProductMessage(
-      result.isUpdate
-        ? 'Product details updated in All Products.'
-        : 'Product saved to All Products.'
+
+    const result = validateAndBuildProduct(entry, products, {
+      linkedDealer: currentDealer
+        ? {
+            id: currentDealer.id,
+            dealerName: currentDealer.dealerName,
+            phoneNumber: currentDealer.phoneNumber,
+            company: currentDealer.company,
+          }
+        : undefined,
+      requireSellingPrice: false,
+      sharedDate: purchaseDate,
+      sharedDiscount: purchaseDiscount,
+      sharedExtraFields: [...purchasePricingExtraFields, ...purchaseDateExtraFields],
+      alwaysCreateNew: true,
+    });
+
+    if (result.error || !result.product) {
+      setPurchaseProductEntries((prev) =>
+        prev.map((e) =>
+          e.entryId === entryId
+            ? { ...e, error: result.error ?? 'Invalid product details.', message: '' }
+            : e
+        )
+      );
+      return;
+    }
+
+    const saved = result.product;
+    const nextProducts = [...products, saved];
+    setProducts(nextProducts);
+    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextProducts));
+
+    if (entry.requiredProductId) {
+      const nextTbp = toBePurchasedItems.map((item) =>
+        item.id === entry.requiredProductId ? { ...item, status: 'purchased' as const } : item
+      );
+      setToBePurchasedItems(nextTbp);
+      localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(nextTbp));
+    }
+
+    const derived = computePricingFromSellingPrice(saved.price, saved.sellingPrice);
+    setPurchaseProductEntries((prev) =>
+      prev.map((e) =>
+        e.entryId === entryId
+          ? {
+            ...e,
+            productId: saved.id,
+            productName: saved.productName,
+            size: saved.size,
+            color: saved.color,
+            price: saved.price,
+            purchaseQuantity: saved.purchaseQuantity,
+            sellingPrice: saved.sellingPrice,
+            sellingPricePercent: derived.sellingPricePercent,
+            profitAmount: derived.profitAmount,
+            profitPercent: derived.profitPercent,
+            extraFields: saved.extraFields.map((f) => ({ ...f })),
+            error: '',
+            message: 'Product added as a new purchase in All Products.',
+          }
+          : e
+      )
     );
   };
+
+  // Computed combined Total Price & Price After Discount across all product entries
+  const purchaseSubtotal = purchaseProductEntries.reduce((sum, entry) => {
+    const costStr = computeTotalCost(entry.price, entry.purchaseQuantity);
+    if (!costStr || costStr === '-') return sum;
+    const num = Number(costStr);
+    return Number.isFinite(num) ? sum + num : sum;
+  }, 0);
+
+  const hasAnyNumericProductCost = purchaseProductEntries.some((entry) => {
+    const costStr = computeTotalCost(entry.price, entry.purchaseQuantity);
+    return costStr !== '' && costStr !== '-' && Number.isFinite(Number(costStr));
+  });
+
+  const formattedPurchaseTotalBeforeDiscount = hasAnyNumericProductCost
+    ? String(Math.round(purchaseSubtotal * 100) / 100)
+    : '';
+
+  const computedPriceAfterDiscount = hasAnyNumericProductCost
+    ? computePriceAfterDiscount(purchaseSubtotal, purchaseDiscount)
+    : '';
+
+  const totalPurchaseUnits = purchaseProductEntries.reduce((sum, entry) => {
+    const qStr = entry.purchaseQuantity.trim();
+    if (!qStr || qStr === '-') return sum;
+    const q = Number(qStr);
+    return Number.isFinite(q) && q > 0 ? sum + q : sum;
+  }, 0);
+
+  const computedDiscountPerUnit = (() => {
+    if (!hasAnyNumericProductCost || totalPurchaseUnits <= 0) return '';
+    const dStr = purchaseDiscount.trim();
+    if (!dStr) return '';
+    const d = Number(dStr);
+    if (!Number.isFinite(d) || d < 0 || d > 100) return '';
+    const totalDiscountAmount = (purchaseSubtotal * d) / 100;
+    return roundTwo(totalDiscountAmount / totalPurchaseUnits);
+  })();
 
   const handleSubmitPurchaseForm = (e: FormEvent) => {
     e.preventDefault();
     setPurchaseFormError('');
     setPurchaseFormMessage('');
     setPurchaseDealerMessage('');
-    setPurchaseProductMessage('');
+    setPurchaseDateError('');
+    setPurchaseDiscountError('');
 
     const dealerResult = upsertPurchaseDealer();
     if (!dealerResult) {
-      setPurchaseFormError('Please complete all required fields in Section 1 (Dealer Information).');
+      setPurchaseFormError(
+        'Cannot save purchase: please check Section 1 (Dealer Information) for errors or duplicate details.'
+      );
       return;
     }
 
-    const productResult = upsertPurchaseProduct({
-      id: dealerResult.dealer.id,
-      dealerName: dealerResult.dealer.dealerName,
+    if (!purchaseDate.trim()) {
+      setPurchaseDateError('Date is required.');
+      setPurchaseFormError('Cannot save purchase: Date is required.');
+      return;
+    }
+
+    const cleanDiscount = purchaseDiscount.trim();
+    const discountNum = Number(cleanDiscount);
+    if (!cleanDiscount || !Number.isFinite(discountNum) || discountNum < 0 || discountNum > 100) {
+      setPurchaseDiscountError('Discount percentage is required (0 to 100).');
+      setPurchaseFormError('Cannot save purchase: please enter a valid Discount percentage.');
+      return;
+    }
+
+    const sharedExtraFields = [...purchasePricingExtraFields, ...purchaseDateExtraFields];
+    let workingProducts = [...products];
+    let hasEntryError = false;
+    const purchasedRequiredIds = new Set<string>();
+    const updatedEntries = purchaseProductEntries.map((entry) => {
+      const result = validateAndBuildProduct(entry, workingProducts, {
+        linkedDealer: {
+          id: dealerResult.dealer.id,
+          dealerName: dealerResult.dealer.dealerName,
+          phoneNumber: dealerResult.dealer.phoneNumber,
+          company: dealerResult.dealer.company,
+        },
+        requireSellingPrice: true,
+        sharedDate: purchaseDate,
+        sharedDiscount: cleanDiscount,
+        sharedExtraFields,
+        alwaysCreateNew: true,
+      });
+      if (result.error || !result.product) {
+        hasEntryError = true;
+        return { ...entry, error: result.error ?? 'Invalid product details.', message: '' };
+      }
+      const saved = result.product;
+      workingProducts = [...workingProducts, saved];
+      if (entry.requiredProductId) {
+        purchasedRequiredIds.add(entry.requiredProductId);
+      }
+      return { ...entry, error: '', message: '' };
     });
-    if (!productResult) {
-      setPurchaseFormError('Please complete all required fields in Section 2 (Product Information).');
+
+    if (hasEntryError) {
+      setPurchaseProductEntries(updatedEntries);
+      setPurchaseFormError(
+        'Cannot save purchase: please check Product Information and Pricing & Profit for errors or duplicate details.'
+      );
       return;
     }
 
-    setPurchaseProductId('');
-    setPurchaseProductName('');
-    setPurchaseProductQuantity('');
-    setPurchaseProductSize('');
-    setPurchaseProductColor('');
-    setPurchaseProductPrice('');
-    setPurchaseProductExtraFields([]);
+    setProducts(workingProducts);
+    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(workingProducts));
+
+    if (purchasedRequiredIds.size > 0) {
+      const nextTbp = toBePurchasedItems.map((item) =>
+        purchasedRequiredIds.has(item.id) ? { ...item, status: 'purchased' as const } : item
+      );
+      setToBePurchasedItems(nextTbp);
+      localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(nextTbp));
+    }
+
+    // Automatically create & save Purchase Invoice (excluding selling price & profit details)
+    const invoiceItems: InvoiceProductItem[] = purchaseProductEntries.map((entry) => ({
+      productName: entry.productName.trim(),
+      size: entry.size.trim(),
+      color: entry.color.trim(),
+      purchasePrice: entry.price.trim(),
+      purchaseQuantity: entry.purchaseQuantity.trim(),
+      totalCost: computeTotalCost(entry.price, entry.purchaseQuantity),
+      extraFields: entry.extraFields
+        .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+        .filter((f) => f.name !== '' || f.value !== ''),
+    }));
+
+    const nextInvoiceNumber = `INV-${String(invoices.length + 1).padStart(4, '0')}`;
+    const newInvoice: PurchaseInvoice = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      invoiceNumber: nextInvoiceNumber,
+      date: purchaseDate.trim(),
+      dateExtraFields: purchaseDateExtraFields
+        .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+        .filter((f) => f.name !== '' || f.value !== ''),
+      dealer: {
+        dealerName: dealerResult.dealer.dealerName,
+        phoneNumber: dealerResult.dealer.phoneNumber,
+        company: dealerResult.dealer.company,
+        extraFields: dealerResult.dealer.extraFields.map((f) => ({ ...f })),
+      },
+      items: invoiceItems,
+      totalPrice: formattedPurchaseTotalBeforeDiscount,
+      discountPercent: cleanDiscount,
+      discountPerUnit: computedDiscountPerUnit,
+      priceAfterDiscount: computedPriceAfterDiscount,
+      createdAt: new Date().toISOString(),
+    };
+
+    const nextInvoices = [newInvoice, ...invoices];
+    setInvoices(nextInvoices);
+    localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(nextInvoices));
+
+    const count = purchaseProductEntries.length;
+    setPurchaseProductEntries([createEmptyPurchaseProductEntry()]);
+    setPurchasePricingExtraFields([]);
+    setPurchaseDate(getTodayDateString());
+    setPurchaseDateExtraFields([]);
+    setPurchaseDiscount('');
+    setPurchaseDateError('');
+    setPurchaseDiscountError('');
     setPurchaseFormError('');
-    setPurchaseFormMessage('Purchase saved! Dealer and product details have been updated.');
+    setPurchaseFormMessage(
+      `Purchase saved! ${count} new ${count === 1 ? 'purchase' : 'purchases'} added to All Products.`
+    );
+    setCongratsInvoice(newInvoice);
+  };
+
+  const handleDeleteInvoice = (invoiceId: string) => {
+    const next = invoices.filter((inv) => inv.id !== invoiceId);
+    setInvoices(next);
+    localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(next));
+    if (activeInvoicePopup?.id === invoiceId) {
+      setActiveInvoicePopup(null);
+    }
+    if (congratsInvoice?.id === invoiceId) {
+      setCongratsInvoice(null);
+    }
   };
 
   const handleOpenDealerTab = () => {
@@ -891,6 +2162,20 @@ export default function App() {
         value: f.value.trim(),
       }))
       .filter((f) => f.name !== '' || f.value !== '');
+
+    const duplicateDealer = dealers.some((d) =>
+      isSameDealerDetails(d, {
+        dealerName: cleanName,
+        phoneNumber: cleanPhone,
+        company: cleanCompany,
+        extraFields: cleanedExtraFields,
+      })
+    );
+    if (duplicateDealer) {
+      setDealerError('Warning: A dealer with the exact same details already exists.');
+      setDealerMessage('');
+      return;
+    }
 
     const newDealer: Dealer = {
       id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
@@ -968,15 +2253,30 @@ export default function App() {
       }))
       .filter((f) => f.name !== '' || f.value !== '');
 
+    const duplicateDealer = dealers.some(
+      (d) =>
+        d.id !== dealerId &&
+        isSameDealerDetails(d, {
+          dealerName: cleanName,
+          phoneNumber: cleanPhone,
+          company: cleanCompany,
+          extraFields: cleanedExtraFields,
+        })
+    );
+    if (duplicateDealer) {
+      setEditDealerError('Warning: Another dealer with the exact same details already exists.');
+      return;
+    }
+
     const next = dealers.map((d) =>
       d.id === dealerId
         ? {
-            ...d,
-            dealerName: cleanName,
-            phoneNumber: cleanPhone,
-            company: cleanCompany,
-            extraFields: cleanedExtraFields,
-          }
+          ...d,
+          dealerName: cleanName,
+          phoneNumber: cleanPhone,
+          company: cleanCompany,
+          extraFields: cleanedExtraFields,
+        }
         : d
     );
     setDealers(next);
@@ -1048,10 +2348,13 @@ export default function App() {
   const handleStartEditProduct = (product: Product) => {
     setEditingProductId(product.id);
     setEditProductName(product.productName);
-    setEditProductQuantity(product.quantity);
     setEditProductSize(product.size);
     setEditProductColor(product.color);
     setEditProductPrice(product.price);
+    setEditProductPurchaseQty(product.purchaseQuantity);
+    setEditProductDiscount(product.discountPercent);
+    setEditProductSellingPrice(product.sellingPrice);
+    setEditProductDate(product.date);
     setEditProductExtraFields(product.extraFields.map((f) => ({ ...f })));
     setEditProductError('');
   };
@@ -1059,10 +2362,13 @@ export default function App() {
   const handleCancelEditProduct = () => {
     setEditingProductId(null);
     setEditProductName('');
-    setEditProductQuantity('');
     setEditProductSize('');
     setEditProductColor('');
     setEditProductPrice('');
+    setEditProductPurchaseQty('');
+    setEditProductDiscount('');
+    setEditProductSellingPrice('');
+    setEditProductDate('');
     setEditProductExtraFields([]);
     setEditProductError('');
   };
@@ -1086,18 +2392,62 @@ export default function App() {
   const handleSaveEditedProduct = (e: FormEvent, productId: string) => {
     e.preventDefault();
     const cleanName = editProductName.trim();
-    const cleanQuantity = editProductQuantity.trim();
     const cleanSize = editProductSize.trim();
     const cleanColor = editProductColor.trim();
     const cleanPrice = editProductPrice.trim();
+    const cleanPurchaseQty = editProductPurchaseQty.trim();
+    const cleanDiscount = editProductDiscount.trim();
+    const cleanSellingPrice = editProductSellingPrice.trim();
+    const cleanDate = editProductDate.trim();
+    const computedTotal = computeTotalCost(cleanPrice, cleanPurchaseQty);
+    const derivedPricing = computePricingFromSellingPrice(
+      cleanPrice,
+      cleanSellingPrice,
+      cleanPurchaseQty,
+      cleanDiscount || '0'
+    );
+    const computedProfit =
+      derivedPricing.profitAmount || computeProfit(cleanSellingPrice, cleanPrice);
+    const pNum = Number(cleanPrice);
+    const totalNum = Number(computedTotal);
+    const dNum = Number(cleanDiscount);
+    const computedDiscPerUnit =
+      cleanDiscount && Number.isFinite(pNum) && Number.isFinite(dNum)
+        ? roundTwo((pNum * dNum) / 100)
+        : '';
+    const computedAfterDisc =
+      cleanDiscount && Number.isFinite(totalNum) && Number.isFinite(dNum)
+        ? computePriceAfterDiscount(totalNum, cleanDiscount)
+        : '';
 
-    if (!cleanName || !cleanQuantity || !cleanSize || !cleanColor || !cleanPrice) {
-      setEditProductError('Product Name, Quantity, Size, Color, and Price are required.');
+    if (
+      !cleanName ||
+      !cleanSize ||
+      !cleanColor ||
+      !cleanPrice ||
+      !cleanPurchaseQty ||
+      !computedTotal ||
+      !cleanSellingPrice ||
+      !cleanDate
+    ) {
+      setEditProductError(
+        'Product Name, Size, Color, Purchase Price, Purchase Quantity, Selling Price, and Date are required.'
+      );
       return;
     }
 
-    if (!isValidNumericOrHyphen(cleanQuantity)) {
-      setEditProductError('Quantity must contain numbers only (or "-" if none).');
+    if (!isValidDecimalOrHyphen(cleanPrice)) {
+      setEditProductError('Purchase Price must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanPurchaseQty)) {
+      setEditProductError('Purchase Quantity must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    if (!isValidDecimalOrHyphen(cleanSellingPrice)) {
+      setEditProductError('Selling Price must contain numbers only (or "-" if none).');
       return;
     }
 
@@ -1109,31 +2459,250 @@ export default function App() {
       }))
       .filter((f) => f.name !== '' || f.value !== '');
 
+    const duplicateProduct = products.some(
+      (p) =>
+        p.id !== productId &&
+        isSameProductDetails(p, {
+          productName: cleanName,
+          size: cleanSize,
+          color: cleanColor,
+          price: cleanPrice,
+          purchaseQuantity: cleanPurchaseQty,
+          sellingPrice: cleanSellingPrice,
+          date: cleanDate,
+          extraFields: cleanedExtraFields,
+        })
+    );
+    if (duplicateProduct) {
+      setEditProductError('Warning: Another product with the exact same details already exists.');
+      return;
+    }
+
     const next = products.map((p) =>
       p.id === productId
         ? {
-            ...p,
-            productName: cleanName,
-            quantity: cleanQuantity,
-            size: cleanSize,
-            color: cleanColor,
-            price: cleanPrice,
-            extraFields: cleanedExtraFields,
-          }
+          ...p,
+          productName: cleanName,
+          size: cleanSize,
+          color: cleanColor,
+          price: cleanPrice,
+          purchaseQuantity: cleanPurchaseQty,
+          totalCost: computedTotal,
+          discountPercent: cleanDiscount,
+          discountPerUnit: computedDiscPerUnit,
+          priceAfterDiscount: computedAfterDisc,
+          sellingPrice: cleanSellingPrice,
+          profit: computedProfit,
+          profitPercent: derivedPricing.profitPercent,
+          profitPerUnit: derivedPricing.profitPerUnitAmount,
+          date: cleanDate,
+          extraFields: cleanedExtraFields,
+        }
         : p
     );
     setProducts(next);
     localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-    if (purchaseProductId === productId) {
-      setPurchaseProductName(cleanName);
-      setPurchaseProductQuantity(cleanQuantity);
-      setPurchaseProductSize(cleanSize);
-      setPurchaseProductColor(cleanColor);
-      setPurchaseProductPrice(cleanPrice);
-      setPurchaseProductExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
-    }
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) =>
+        entry.productId === productId
+          ? {
+            ...entry,
+            productName: cleanName,
+            size: cleanSize,
+            color: cleanColor,
+            price: cleanPrice,
+            purchaseQuantity: cleanPurchaseQty,
+            sellingPrice: cleanSellingPrice,
+            extraFields: cleanedExtraFields.map((f) => ({ ...f })),
+          }
+          : entry
+      )
+    );
     handleCancelEditProduct();
   };
+
+  // To be Purchased handlers & Excel-sheet helpers
+  const handleAddToBePurchased = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanName = tbpName.trim();
+    const cleanSize = tbpSize.trim();
+    const cleanColor = tbpColor.trim();
+    const cleanDate = tbpDate.trim();
+
+    if (!cleanName || !cleanSize || !cleanColor || !cleanDate) {
+      setTbpError('Product Name, Size, Color, and Date are required.');
+      setTbpMessage('');
+      return;
+    }
+
+    const cleanedExtraFields = tbpExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const duplicate = toBePurchasedItems.some((item) =>
+      isSameToBePurchasedDetails(item, {
+        productName: cleanName,
+        size: cleanSize,
+        color: cleanColor,
+        date: cleanDate,
+        extraFields: cleanedExtraFields,
+      })
+    );
+    if (duplicate) {
+      setTbpError('Warning: A product with the exact same details already exists in To be Purchased List.');
+      setTbpMessage('');
+      return;
+    }
+
+    const newItem: ToBePurchasedItem = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      productName: cleanName,
+      size: cleanSize,
+      color: cleanColor,
+      date: cleanDate,
+      status: 'pending',
+      extraFields: cleanedExtraFields,
+      createdAt: new Date().toISOString(),
+    };
+
+    const next = [...toBePurchasedItems, newItem];
+    setToBePurchasedItems(next);
+    localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
+    setTbpName('');
+    setTbpSize('');
+    setTbpColor('');
+    setTbpDate(getTodayDateString());
+    setTbpExtraFields([]);
+    setTbpError('');
+    setTbpMessage('Product added to To be Purchased List.');
+  };
+
+  const handleStartEditTbp = (item: ToBePurchasedItem) => {
+    setEditingTbpId(item.id);
+    setEditTbpName(item.productName);
+    setEditTbpSize(item.size);
+    setEditTbpColor(item.color);
+    setEditTbpDate(item.date);
+    setEditTbpExtraFields(item.extraFields.map((f) => ({ ...f })));
+    setEditTbpError('');
+  };
+
+  const handleCancelEditTbp = () => {
+    setEditingTbpId(null);
+    setEditTbpName('');
+    setEditTbpSize('');
+    setEditTbpColor('');
+    setEditTbpDate('');
+    setEditTbpExtraFields([]);
+    setEditTbpError('');
+  };
+
+  const handleSaveEditedTbp = (e: FormEvent, itemId: string) => {
+    e.preventDefault();
+    const cleanName = editTbpName.trim();
+    const cleanSize = editTbpSize.trim();
+    const cleanColor = editTbpColor.trim();
+    const cleanDate = editTbpDate.trim();
+
+    if (!cleanName || !cleanSize || !cleanColor || !cleanDate) {
+      setEditTbpError('Product Name, Size, Color, and Date are required.');
+      return;
+    }
+
+    const cleanedExtraFields = editTbpExtraFields
+      .map((f) => ({
+        ...f,
+        name: f.name.trim(),
+        value: f.value.trim(),
+      }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const duplicate = toBePurchasedItems.some(
+      (item) =>
+        item.id !== itemId &&
+        isSameToBePurchasedDetails(item, {
+          productName: cleanName,
+          size: cleanSize,
+          color: cleanColor,
+          date: cleanDate,
+          extraFields: cleanedExtraFields,
+        })
+    );
+    if (duplicate) {
+      setEditTbpError('Warning: Another item with the exact same details already exists.');
+      return;
+    }
+
+    const next = toBePurchasedItems.map((item) =>
+      item.id === itemId
+        ? {
+          ...item,
+          productName: cleanName,
+          size: cleanSize,
+          color: cleanColor,
+          date: cleanDate,
+          extraFields: cleanedExtraFields,
+        }
+        : item
+    );
+    setToBePurchasedItems(next);
+    localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
+    handleCancelEditTbp();
+  };
+
+  const handleDeleteTbp = (itemId: string) => {
+    const next = toBePurchasedItems.filter((item) => item.id !== itemId);
+    setToBePurchasedItems(next);
+    localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
+    if (editingTbpId === itemId) {
+      handleCancelEditTbp();
+    }
+  };
+
+  const tbpExtraColumns: { key: string; label: string }[] = [];
+  const seenTbpExtraKeys = new Set<string>();
+  let hasUnnamedTbpExtra = false;
+
+  for (const item of toBePurchasedItems) {
+    for (const field of item.extraFields) {
+      const cleanFieldName = field.name.trim();
+      if (!cleanFieldName) {
+        if (field.value.trim()) {
+          hasUnnamedTbpExtra = true;
+        }
+        continue;
+      }
+      const lowerKey = cleanFieldName.toLowerCase();
+      if (!seenTbpExtraKeys.has(lowerKey)) {
+        seenTbpExtraKeys.add(lowerKey);
+        tbpExtraColumns.push({ key: lowerKey, label: cleanFieldName });
+      }
+    }
+  }
+
+  const getTbpExtraCellValue = (item: ToBePurchasedItem, colKey: string): string => {
+    return item.extraFields
+      .filter((f) => f.name.trim().toLowerCase() === colKey)
+      .map((f) => f.value.trim())
+      .filter(Boolean)
+      .join(', ');
+  };
+
+  const getTbpUnnamedExtraValue = (item: ToBePurchasedItem): string => {
+    return item.extraFields
+      .filter((f) => !f.name.trim() && f.value.trim())
+      .map((f) => f.value.trim())
+      .join(', ');
+  };
+
+  const activePopupTbpIndex = editingTbpId
+    ? toBePurchasedItems.findIndex((item) => item.id === editingTbpId)
+    : -1;
+  const activePopupTbp = activePopupTbpIndex >= 0 ? toBePurchasedItems[activePopupTbpIndex] : null;
 
   const handleDeleteProduct = (productId: string) => {
     const next = products.filter((p) => p.id !== productId);
@@ -1142,9 +2711,9 @@ export default function App() {
     if (editingProductId === productId) {
       handleCancelEditProduct();
     }
-    if (purchaseProductId === productId) {
-      setPurchaseProductId('');
-    }
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => (entry.productId === productId ? { ...entry, productId: '' } : entry))
+    );
   };
 
   const productExtraColumns: { key: string; label: string }[] = [];
@@ -1440,8 +3009,48 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <nav className="sidebar" aria-label="Main navigation">
-        <button type="button" className="brand brand-btn" onClick={handleGoHome}>
+      <header className="mobile-topbar">
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          onClick={() => setMobileNavOpen((prev) => !prev)}
+          aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={mobileNavOpen}
+        >
+          {mobileNavOpen ? <X /> : <Menu />}
+        </button>
+        <button
+          type="button"
+          className="mobile-brand-btn"
+          onClick={() => {
+            handleGoHome();
+            setMobileNavOpen(false);
+          }}
+        >
+          <div className="brand-box" aria-hidden="true">
+            A
+          </div>
+          <div className="brand-name">Axelon</div>
+        </button>
+      </header>
+
+      {mobileNavOpen && (
+        <div
+          className="sidebar-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      <nav className={`sidebar ${mobileNavOpen ? 'open' : ''}`} aria-label="Main navigation">
+        <button
+          type="button"
+          className="brand brand-btn"
+          onClick={() => {
+            handleGoHome();
+            setMobileNavOpen(false);
+          }}
+        >
           <div className="brand-box" aria-hidden="true">
             A
           </div>
@@ -1452,7 +3061,10 @@ export default function App() {
           <button
             type="button"
             className={`nav-btn ${activePage === 'analytics' ? 'active' : ''}`}
-            onClick={handleOpenAnalytics}
+            onClick={() => {
+              handleOpenAnalytics();
+              setMobileNavOpen(false);
+            }}
           >
             <BarChart3 />
             <span>Analytics</span>
@@ -1461,7 +3073,10 @@ export default function App() {
           <button
             type="button"
             className={`nav-btn ${activePage === 'products' ? 'active' : ''}`}
-            onClick={handleOpenProducts}
+            onClick={() => {
+              handleOpenProducts();
+              setMobileNavOpen(false);
+            }}
           >
             <Package />
             <span>Products</span>
@@ -1470,7 +3085,10 @@ export default function App() {
           <button
             type="button"
             className={`nav-btn ${activePage === 'purchase' ? 'active' : ''}`}
-            onClick={handleOpenPurchase}
+            onClick={() => {
+              handleOpenPurchase();
+              setMobileNavOpen(false);
+            }}
           >
             <ShoppingCart />
             <span>Purchase</span>
@@ -1481,13 +3099,23 @@ export default function App() {
           <button
             type="button"
             className={`footer-btn ${activePage === 'staff' ? 'active' : ''}`}
-            onClick={handleOpenStaff}
+            onClick={() => {
+              handleOpenStaff();
+              setMobileNavOpen(false);
+            }}
           >
             <Users />
             <span>Staff Account</span>
           </button>
 
-          <button type="button" className="footer-btn signout-btn" onClick={handleSignOut}>
+          <button
+            type="button"
+            className="footer-btn signout-btn"
+            onClick={() => {
+              setMobileNavOpen(false);
+              handleSignOut();
+            }}
+          >
             <LogOut />
             <span>Sign Out</span>
           </button>
@@ -1517,7 +3145,10 @@ export default function App() {
           <button
             type="button"
             className={`footer-btn ${activePage === 'settings' ? 'active' : ''}`}
-            onClick={handleOpenSettings}
+            onClick={() => {
+              handleOpenSettings();
+              setMobileNavOpen(false);
+            }}
           >
             <Settings />
             <span>Settings</span>
@@ -1546,19 +3177,42 @@ export default function App() {
 
               <button
                 type="button"
-                className={`settings-tab ${
-                  activeProductsTab === 'to-be-purchased' ? 'active' : ''
-                }`}
+                className={`settings-tab ${activeProductsTab === 'to-be-purchased' ? 'active' : ''
+                  }`}
                 onClick={() => {
                   setActiveProductsTab('to-be-purchased');
                   setAllProductsAction(null);
                   setToBePurchasedAction(null);
+                  setToBePurchasedListAction(null);
                   setEditingProductId(null);
                   setEditProductError('');
+                  setEditingTbpId(null);
+                  setEditTbpError('');
+                  setTbpError('');
+                  setTbpMessage('');
                 }}
               >
                 <ClipboardList />
                 <span>To be Purchased</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activeProductsTab === 'to-be-purchased-list' ? 'active' : ''
+                  }`}
+                onClick={() => {
+                  setActiveProductsTab('to-be-purchased-list');
+                  setAllProductsAction(null);
+                  setToBePurchasedAction(null);
+                  setToBePurchasedListAction(null);
+                  setEditingProductId(null);
+                  setEditProductError('');
+                  setEditingTbpId(null);
+                  setEditTbpError('');
+                }}
+              >
+                <ClipboardList />
+                <span>To be Purchased List</span>
               </button>
             </div>
 
@@ -1579,9 +3233,8 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className={`manage-action-btn manage-delete-btn ${
-                      allProductsAction === 'delete' ? 'active' : ''
-                    }`}
+                    className={`manage-action-btn manage-delete-btn ${allProductsAction === 'delete' ? 'active' : ''
+                      }`}
                     onClick={() => {
                       setAllProductsAction((prev) => (prev === 'delete' ? null : 'delete'));
                       setEditingProductId(null);
@@ -1607,11 +3260,22 @@ export default function App() {
                             <tr>
                               <th className="excel-col-num">#</th>
                               <th>Product Name</th>
-                              <th>Quantity</th>
                               <th>Size</th>
                               <th>Color</th>
-                              <th>Price</th>
-                              <th>Dealer</th>
+                              <th>Purchase Price</th>
+                              <th>Purchase Quantity</th>
+                              <th>Total Cost</th>
+                              <th>Discount (%)</th>
+                              <th>Discount Per Unit</th>
+                              <th>Price After Discount</th>
+                              <th>Selling Price</th>
+                              <th>Profit</th>
+                              <th>Profit (%)</th>
+                              <th>Profit Per Unit</th>
+                              <th>Date</th>
+                              <th>Dealer Name</th>
+                              <th>Dealer Phone</th>
+                              <th>Dealer Company</th>
                               {productExtraColumns.map((col) => (
                                 <th key={col.key}>{col.label}</th>
                               ))}
@@ -1647,15 +3311,6 @@ export default function App() {
                                 </td>
                                 <td
                                   className={
-                                    formatExcelCell(product.quantity) === '-'
-                                      ? 'excel-cell-empty'
-                                      : ''
-                                  }
-                                >
-                                  {formatExcelCell(product.quantity)}
-                                </td>
-                                <td
-                                  className={
                                     formatExcelCell(product.size) === '-' ? 'excel-cell-empty' : ''
                                   }
                                 >
@@ -1670,10 +3325,110 @@ export default function App() {
                                 </td>
                                 <td
                                   className={
-                                    formatExcelCell(product.price) === '-' ? 'excel-cell-empty' : ''
+                                    formatTakaCell(product.price) === '-' ? 'excel-cell-empty' : ''
                                   }
                                 >
-                                  {formatExcelCell(product.price)}
+                                  {formatTakaCell(product.price)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.purchaseQuantity) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.purchaseQuantity)}
+                                </td>
+                                <td
+                                  className={
+                                    formatTakaCell(
+                                      product.totalCost ||
+                                      computeTotalCost(product.price, product.purchaseQuantity)
+                                    ) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatTakaCell(
+                                    product.totalCost ||
+                                    computeTotalCost(product.price, product.purchaseQuantity)
+                                  )}
+                                </td>
+                                <td
+                                  className={
+                                    formatPercentCell(product.discountPercent) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatPercentCell(product.discountPercent)}
+                                </td>
+                                <td
+                                  className={
+                                    formatTakaCell(product.discountPerUnit) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatTakaCell(product.discountPerUnit)}
+                                </td>
+                                <td
+                                  className={
+                                    formatTakaCell(product.priceAfterDiscount) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatTakaCell(product.priceAfterDiscount)}
+                                </td>
+                                <td
+                                  className={
+                                    formatTakaCell(product.sellingPrice) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatTakaCell(product.sellingPrice)}
+                                </td>
+                                <td
+                                  className={
+                                    formatTakaCell(
+                                      product.profit ||
+                                      computeProfit(product.sellingPrice, product.price)
+                                    ) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatTakaCell(
+                                    product.profit ||
+                                    computeProfit(product.sellingPrice, product.price)
+                                  )}
+                                </td>
+                                <td
+                                  className={
+                                    formatPercentCell(product.profitPercent) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatPercentCell(product.profitPercent)}
+                                </td>
+                                <td
+                                  className={
+                                    formatTakaCell(product.profitPerUnit) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatTakaCell(product.profitPerUnit)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.date) === '-' ? 'excel-cell-empty' : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.date)}
                                 </td>
                                 <td
                                   className={
@@ -1683,6 +3438,24 @@ export default function App() {
                                   }
                                 >
                                   {formatExcelCell(product.dealerName)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.dealerPhone) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.dealerPhone)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(product.dealerCompany) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(product.dealerCompany)}
                                 </td>
                                 {productExtraColumns.map((col) => {
                                   const displayVal = formatExcelCell(
@@ -1753,24 +3526,41 @@ export default function App() {
                 <div className="manage-actions-col">
                   <button
                     type="button"
-                    className={`manage-action-btn ${
-                      toBePurchasedAction === 'edit' ? 'active' : ''
-                    }`}
-                    onClick={() =>
-                      setToBePurchasedAction((prev) => (prev === 'edit' ? null : 'edit'))
-                    }
+                    className={`manage-action-btn ${toBePurchasedAction === 'add' ? 'active' : ''
+                      }`}
+                    onClick={() => {
+                      setToBePurchasedAction((prev) => (prev === 'add' ? null : 'add'));
+                      setEditingTbpId(null);
+                      setEditTbpError('');
+                      setTbpError('');
+                      setTbpMessage('');
+                    }}
+                  >
+                    <Plus />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${toBePurchasedAction === 'edit' ? 'active' : ''
+                      }`}
+                    onClick={() => {
+                      setToBePurchasedAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingTbpId(null);
+                      setEditTbpError('');
+                    }}
                   >
                     <Pencil />
                     <span>Edit</span>
                   </button>
                   <button
                     type="button"
-                    className={`manage-action-btn manage-delete-btn ${
-                      toBePurchasedAction === 'delete' ? 'active' : ''
-                    }`}
-                    onClick={() =>
-                      setToBePurchasedAction((prev) => (prev === 'delete' ? null : 'delete'))
-                    }
+                    className={`manage-action-btn manage-delete-btn ${toBePurchasedAction === 'delete' ? 'active' : ''
+                      }`}
+                    onClick={() => {
+                      setToBePurchasedAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingTbpId(null);
+                      setEditTbpError('');
+                    }}
                   >
                     <Trash2 />
                     <span>Delete</span>
@@ -1778,7 +3568,420 @@ export default function App() {
                 </div>
 
                 <div className="manage-list-col manage-list-col-full">
-                  <div className="search-empty">No items to be purchased yet.</div>
+                  {toBePurchasedAction === 'add' && (
+                    <section className="account-card product-form-card">
+                      <h2 className="account-title">Add Product to Purchase</h2>
+
+                      <form className="auth-form" onSubmit={handleAddToBePurchased}>
+                        {tbpError && <div className="auth-error">{tbpError}</div>}
+                        {tbpMessage && <div className="save-success">{tbpMessage}</div>}
+
+                        <label className="auth-field">
+                          <span>Product Name *</span>
+                          <input
+                            type="text"
+                            value={tbpName}
+                            onChange={(e) => {
+                              setTbpName(e.target.value);
+                              setTbpError('');
+                              setTbpMessage('');
+                            }}
+                            placeholder="Enter product name"
+                            required
+                          />
+                        </label>
+
+                        <label className="auth-field">
+                          <span>Size *</span>
+                          <input
+                            type="text"
+                            value={tbpSize}
+                            onChange={(e) => {
+                              setTbpSize(e.target.value);
+                              setTbpError('');
+                              setTbpMessage('');
+                            }}
+                            placeholder="Enter size"
+                            required
+                          />
+                        </label>
+
+                        <label className="auth-field">
+                          <span>Color *</span>
+                          <input
+                            type="text"
+                            value={tbpColor}
+                            onChange={(e) => {
+                              setTbpColor(e.target.value);
+                              setTbpError('');
+                              setTbpMessage('');
+                            }}
+                            placeholder="Enter color"
+                            required
+                          />
+                        </label>
+
+                        <label className="auth-field">
+                          <span>Date *</span>
+                          <input
+                            type="date"
+                            value={tbpDate}
+                            onChange={(e) => {
+                              setTbpDate(e.target.value);
+                              setTbpError('');
+                              setTbpMessage('');
+                            }}
+                            required
+                          />
+                        </label>
+
+                        {tbpExtraFields.length > 0 && (
+                          <div className="dynamic-fields">
+                            {tbpExtraFields.map((field, index) => (
+                              <div key={field.id} className="dynamic-field-row">
+                                <input
+                                  type="text"
+                                  className="field-input"
+                                  value={field.name}
+                                  onChange={(e) =>
+                                    setTbpExtraFields((prev) =>
+                                      prev.map((f) =>
+                                        f.id === field.id ? { ...f, name: e.target.value } : f
+                                      )
+                                    )
+                                  }
+                                  placeholder={`Extra field ${index + 1} name`}
+                                  aria-label={`Extra field ${index + 1} name`}
+                                />
+                                <input
+                                  type="text"
+                                  className="field-input"
+                                  value={field.value}
+                                  onChange={(e) =>
+                                    setTbpExtraFields((prev) =>
+                                      prev.map((f) =>
+                                        f.id === field.id ? { ...f, value: e.target.value } : f
+                                      )
+                                    )
+                                  }
+                                  placeholder="Value"
+                                  aria-label={`Extra field ${index + 1} value`}
+                                />
+                                <button
+                                  type="button"
+                                  className="remove-field-btn"
+                                  onClick={() =>
+                                    setTbpExtraFields((prev) =>
+                                      prev.filter((f) => f.id !== field.id)
+                                    )
+                                  }
+                                  aria-label="Remove field"
+                                >
+                                  <Trash2 />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          className="add-field-btn"
+                          onClick={() =>
+                            setTbpExtraFields((prev) => [...prev, createEmptyField()])
+                          }
+                        >
+                          <Plus />
+                          <span>Add Field</span>
+                        </button>
+
+                        <button type="submit" className="auth-submit">
+                          Add to Purchase List
+                        </button>
+                      </form>
+                    </section>
+                  )}
+
+                  {(toBePurchasedAction === 'edit' || toBePurchasedAction === 'delete') &&
+                    (toBePurchasedItems.length === 0 ? (
+                      <div className="search-empty">No items to be purchased yet.</div>
+                    ) : (
+                      <div className="excel-table-card">
+                        <div className="excel-table-hint">
+                          Click any row to edit or delete details.
+                        </div>
+                        <div className="excel-table-wrap">
+                          <table className="excel-table">
+                            <thead>
+                              <tr>
+                                <th className="excel-col-num">#</th>
+                                <th>Product Name</th>
+                                <th>Size</th>
+                                <th>Color</th>
+                                <th>Date</th>
+                                <th className="excel-col-status">Status</th>
+                                {tbpExtraColumns.map((col) => (
+                                  <th key={col.key}>{col.label}</th>
+                                ))}
+                                {hasUnnamedTbpExtra && <th>Extra</th>}
+                                <th className="excel-col-action">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {toBePurchasedItems.map((item, index) => (
+                                <tr
+                                  key={item.id}
+                                  className={`excel-row ${item.status === 'purchased' ? 'excel-row-purchased' : ''
+                                    }`}
+                                  tabIndex={0}
+                                  onClick={() => handleStartEditTbp(item)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleStartEditTbp(item);
+                                    }
+                                  }}
+                                >
+                                  <td className="excel-col-num">{index + 1}</td>
+                                  <td>{formatExcelCell(item.productName)}</td>
+                                  <td>{formatExcelCell(item.size)}</td>
+                                  <td>{formatExcelCell(item.color)}</td>
+                                  <td>{formatExcelCell(item.date)}</td>
+                                  <td className="excel-col-status">
+                                    {item.status === 'purchased' ? (
+                                      <span
+                                        className="status-badge status-badge-purchased"
+                                        title="Purchased"
+                                        aria-label="Purchased"
+                                      >
+                                        <Check />
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className="status-badge status-badge-pending"
+                                        title="Yet to be purchased"
+                                        aria-label="Yet to be purchased"
+                                      >
+                                        <X />
+                                      </span>
+                                    )}
+                                  </td>
+                                  {tbpExtraColumns.map((col) => {
+                                    const displayVal = formatExcelCell(
+                                      getTbpExtraCellValue(item, col.key)
+                                    );
+                                    return (
+                                      <td
+                                        key={col.key}
+                                        className={displayVal === '-' ? 'excel-cell-empty' : ''}
+                                      >
+                                        {displayVal}
+                                      </td>
+                                    );
+                                  })}
+                                  {hasUnnamedTbpExtra && (() => {
+                                    const displayVal = formatExcelCell(
+                                      getTbpUnnamedExtraValue(item)
+                                    );
+                                    return (
+                                      <td className={displayVal === '-' ? 'excel-cell-empty' : ''}>
+                                        {displayVal}
+                                      </td>
+                                    );
+                                  })()}
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {toBePurchasedAction === 'edit' ? (
+                                      <button
+                                        type="button"
+                                        className="product-action-btn"
+                                        onClick={() => handleStartEditTbp(item)}
+                                      >
+                                        <Pencil />
+                                        <span>Edit</span>
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="product-action-btn product-delete-btn"
+                                        onClick={() => handleDeleteTbp(item.id)}
+                                      >
+                                        <Trash2 />
+                                        <span>Delete</span>
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {activeProductsTab === 'to-be-purchased-list' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${toBePurchasedListAction === 'edit' ? 'active' : ''
+                      }`}
+                    onClick={() => {
+                      setToBePurchasedListAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingTbpId(null);
+                      setEditTbpError('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${toBePurchasedListAction === 'delete' ? 'active' : ''
+                      }`}
+                    onClick={() => {
+                      setToBePurchasedListAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingTbpId(null);
+                      setEditTbpError('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  {toBePurchasedItems.length === 0 ? (
+                    <div className="search-empty">No items to be purchased yet.</div>
+                  ) : (
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint">
+                        Click any row to edit or delete that product.
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Product Name</th>
+                              <th>Size</th>
+                              <th>Color</th>
+                              <th>Date</th>
+                              <th className="excel-col-status">Status</th>
+                              {tbpExtraColumns.map((col) => (
+                                <th key={col.key}>{col.label}</th>
+                              ))}
+                              {hasUnnamedTbpExtra && <th>Extra</th>}
+                              {(toBePurchasedListAction === 'edit' ||
+                                toBePurchasedListAction === 'delete') && (
+                                  <th className="excel-col-action">Action</th>
+                                )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {toBePurchasedItems.map((item, index) => (
+                              <tr
+                                key={item.id}
+                                className={`excel-row ${item.status === 'purchased' ? 'excel-row-purchased' : ''
+                                  }`}
+                                tabIndex={0}
+                                onClick={() => handleStartEditTbp(item)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleStartEditTbp(item);
+                                  }
+                                }}
+                              >
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td>{formatExcelCell(item.productName)}</td>
+                                <td>{formatExcelCell(item.size)}</td>
+                                <td>{formatExcelCell(item.color)}</td>
+                                <td>{formatExcelCell(item.date)}</td>
+                                <td className="excel-col-status">
+                                  {item.status === 'purchased' ? (
+                                    <span
+                                      className="status-badge status-badge-purchased"
+                                      title="Purchased"
+                                      aria-label="Purchased"
+                                    >
+                                      <Check />
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className="status-badge status-badge-pending"
+                                      title="Yet to be purchased"
+                                      aria-label="Yet to be purchased"
+                                    >
+                                      <X />
+                                    </span>
+                                  )}
+                                </td>
+                                {tbpExtraColumns.map((col) => {
+                                  const displayVal = formatExcelCell(
+                                    getTbpExtraCellValue(item, col.key)
+                                  );
+                                  return (
+                                    <td
+                                      key={col.key}
+                                      className={displayVal === '-' ? 'excel-cell-empty' : ''}
+                                    >
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })}
+                                {hasUnnamedTbpExtra && (() => {
+                                  const displayVal = formatExcelCell(
+                                    getTbpUnnamedExtraValue(item)
+                                  );
+                                  return (
+                                    <td className={displayVal === '-' ? 'excel-cell-empty' : ''}>
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })()}
+                                {toBePurchasedListAction === 'edit' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => handleStartEditTbp(item)}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  </td>
+                                )}
+                                {toBePurchasedListAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteTbp(item.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1830,21 +4033,6 @@ export default function App() {
                     </label>
 
                     <label className="auth-field">
-                      <span>Quantity *</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={editProductQuantity}
-                        onChange={(e) => {
-                          setEditProductQuantity(sanitizeNumericOrHyphen(e.target.value));
-                          setEditProductError('');
-                        }}
-                        placeholder='Enter quantity (numbers only, or "-" if none)'
-                        required
-                      />
-                    </label>
-
-                    <label className="auth-field">
                       <span>Size *</span>
                       <input
                         type="text"
@@ -1873,15 +4061,156 @@ export default function App() {
                     </label>
 
                     <label className="auth-field">
-                      <span>Price *</span>
+                      <span>Purchase Price *</span>
+                      <div className="currency-input-wrap">
+                        <span className="currency-symbol" aria-hidden="true">
+                          ৳
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={editProductPrice}
+                          onChange={(e) => {
+                            setEditProductPrice(sanitizeDecimalOrHyphen(e.target.value));
+                            setEditProductError('');
+                          }}
+                          placeholder='Enter purchase price (numbers only, or "-" if none)'
+                          required
+                        />
+                      </div>
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Purchase Quantity *</span>
                       <input
                         type="text"
-                        value={editProductPrice}
+                        inputMode="numeric"
+                        value={editProductPurchaseQty}
                         onChange={(e) => {
-                          setEditProductPrice(e.target.value);
+                          setEditProductPurchaseQty(sanitizeNumericOrHyphen(e.target.value));
                           setEditProductError('');
                         }}
-                        placeholder="Enter price"
+                        placeholder='Enter purchase quantity (numbers only, or "-" if none)'
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Total Cost *</span>
+                      <div className="currency-input-wrap">
+                        <span className="currency-symbol" aria-hidden="true">
+                          ৳
+                        </span>
+                        <input
+                          type="text"
+                          className="readonly-input"
+                          value={computeTotalCost(editProductPrice, editProductPurchaseQty)}
+                          placeholder="Auto-calculated (Purchase Price × Purchase Quantity)"
+                          readOnly
+                          required
+                        />
+                      </div>
+                    </label>
+
+                    <div className="discount-row">
+                      <label className="auth-field">
+                        <span>Discount (%)</span>
+                        <div className="percent-input-wrap">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editProductDiscount}
+                            onChange={(e) => {
+                              setEditProductDiscount(sanitizePercentage(e.target.value));
+                              setEditProductError('');
+                            }}
+                            placeholder="e.g. 0, 10"
+                          />
+                          <span className="percent-symbol" aria-hidden="true">
+                            %
+                          </span>
+                        </div>
+                      </label>
+
+                      <label className="auth-field">
+                        <span>Price After Discount</span>
+                        <div className="currency-input-wrap">
+                          <span className="currency-symbol" aria-hidden="true">
+                            ৳
+                          </span>
+                          <input
+                            type="text"
+                            className="readonly-input"
+                            value={(() => {
+                              const tot = Number(
+                                computeTotalCost(editProductPrice, editProductPurchaseQty)
+                              );
+                              return editProductDiscount.trim() && Number.isFinite(tot)
+                                ? computePriceAfterDiscount(tot, editProductDiscount)
+                                : '';
+                            })()}
+                            placeholder="Auto-calculated"
+                            readOnly
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <div className="discount-row">
+                      <label className="auth-field">
+                        <span>Selling Price *</span>
+                        <div className="currency-input-wrap">
+                          <span className="currency-symbol" aria-hidden="true">
+                            ৳
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editProductSellingPrice}
+                            onChange={(e) => {
+                              setEditProductSellingPrice(sanitizeDecimalOrHyphen(e.target.value));
+                              setEditProductError('');
+                            }}
+                            placeholder="Enter selling price"
+                            required
+                          />
+                        </div>
+                      </label>
+
+                      <label className="auth-field">
+                        <span>Profit *</span>
+                        <div className="currency-input-wrap">
+                          <span className="currency-symbol" aria-hidden="true">
+                            ৳
+                          </span>
+                          <input
+                            type="text"
+                            className="readonly-input"
+                            value={
+                              computePricingFromSellingPrice(
+                                editProductPrice,
+                                editProductSellingPrice,
+                                editProductPurchaseQty,
+                                editProductDiscount || '0'
+                              ).profitAmount
+                            }
+                            placeholder="Auto-calculated"
+                            readOnly
+                            required
+                          />
+                        </div>
+                      </label>
+                    </div>
+
+                    <label className="auth-field">
+                      <span>Date *</span>
+                      <input
+                        type="date"
+                        value={editProductDate}
+                        onChange={(e) => {
+                          setEditProductDate(e.target.value);
+                          setEditProductError('');
+                        }}
                         required
                       />
                     </label>
@@ -1967,6 +4296,181 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            {activePopupTbp && (
+              <div
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="tbp-modal-title"
+                onClick={handleCancelEditTbp}
+              >
+                <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <div className="product-edit-header">
+                      <span className="product-number">{activePopupTbpIndex + 1}</span>
+                      <h2 id="tbp-modal-title" className="modal-title">
+                        To be Purchased Details
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-close-btn"
+                      onClick={handleCancelEditTbp}
+                      aria-label="Close popup"
+                    >
+                      <X />
+                    </button>
+                  </div>
+
+                  <form
+                    className="auth-form"
+                    onSubmit={(e) => handleSaveEditedTbp(e, activePopupTbp.id)}
+                  >
+                    {editTbpError && <div className="auth-error">{editTbpError}</div>}
+
+                    <label className="auth-field">
+                      <span>Product Name *</span>
+                      <input
+                        type="text"
+                        value={editTbpName}
+                        onChange={(e) => {
+                          setEditTbpName(e.target.value);
+                          setEditTbpError('');
+                        }}
+                        placeholder="Enter product name"
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Size *</span>
+                      <input
+                        type="text"
+                        value={editTbpSize}
+                        onChange={(e) => {
+                          setEditTbpSize(e.target.value);
+                          setEditTbpError('');
+                        }}
+                        placeholder="Enter size"
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Color *</span>
+                      <input
+                        type="text"
+                        value={editTbpColor}
+                        onChange={(e) => {
+                          setEditTbpColor(e.target.value);
+                          setEditTbpError('');
+                        }}
+                        placeholder="Enter color"
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Date *</span>
+                      <input
+                        type="date"
+                        value={editTbpDate}
+                        onChange={(e) => {
+                          setEditTbpDate(e.target.value);
+                          setEditTbpError('');
+                        }}
+                        required
+                      />
+                    </label>
+
+                    {editTbpExtraFields.length > 0 && (
+                      <div className="dynamic-fields">
+                        {editTbpExtraFields.map((field, fieldIndex) => (
+                          <div key={field.id} className="dynamic-field-row">
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.name}
+                              onChange={(e) =>
+                                setEditTbpExtraFields((prev) =>
+                                  prev.map((f) =>
+                                    f.id === field.id ? { ...f, name: e.target.value } : f
+                                  )
+                                )
+                              }
+                              placeholder={`Extra field ${fieldIndex + 1} name`}
+                              aria-label={`Extra field ${fieldIndex + 1} name`}
+                            />
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.value}
+                              onChange={(e) =>
+                                setEditTbpExtraFields((prev) =>
+                                  prev.map((f) =>
+                                    f.id === field.id ? { ...f, value: e.target.value } : f
+                                  )
+                                )
+                              }
+                              placeholder="Value"
+                              aria-label={`Extra field ${fieldIndex + 1} value`}
+                            />
+                            <button
+                              type="button"
+                              className="remove-field-btn"
+                              onClick={() =>
+                                setEditTbpExtraFields((prev) =>
+                                  prev.filter((f) => f.id !== field.id)
+                                )
+                              }
+                              aria-label="Delete field"
+                            >
+                              <Trash2 />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="add-field-btn"
+                      onClick={() =>
+                        setEditTbpExtraFields((prev) => [...prev, createEmptyField()])
+                      }
+                    >
+                      <Plus />
+                      <span>Add Field</span>
+                    </button>
+
+                    <div className="modal-footer">
+                      <div className="product-edit-actions">
+                        <button type="submit" className="product-save-btn">
+                          Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="product-cancel-btn"
+                          onClick={handleCancelEditTbp}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="product-action-btn product-delete-btn"
+                        onClick={() => handleDeleteTbp(activePopupTbp.id)}
+                      >
+                        <Trash2 />
+                        <span>Delete Row</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1990,6 +4494,20 @@ export default function App() {
                 <Truck />
                 <span>Dealer</span>
               </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activePurchaseTab === 'invoices' ? 'active' : ''}`}
+                onClick={() => {
+                  setActivePurchaseTab('invoices');
+                  setInvoicesAction(null);
+                  setDealerAction(null);
+                  setEditingDealerId(null);
+                }}
+              >
+                <Receipt />
+                <span>Invoices</span>
+              </button>
             </div>
 
             {activePurchaseTab === 'purchase-form' && (
@@ -2002,15 +4520,8 @@ export default function App() {
 
                   <div className="purchase-subsection-header">
                     <h3 className="purchase-subsection-title">Dealer Information</h3>
-                    <div className="purchase-subsection-actions">
-                      <button
-                        type="button"
-                        className="product-action-btn"
-                        onClick={handleSavePurchaseDealer}
-                      >
-                        <span>{purchaseDealerId ? 'Update Dealer' : 'Save Dealer'}</span>
-                      </button>
-                      {purchaseDealerId && (
+                    {purchaseDealerId && (
+                      <div className="purchase-subsection-actions">
                         <button
                           type="button"
                           className="product-action-btn"
@@ -2019,8 +4530,8 @@ export default function App() {
                           <Plus />
                           <span>New</span>
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
 
                   {purchaseDealerError && <div className="auth-error">{purchaseDealerError}</div>}
@@ -2158,177 +4669,542 @@ export default function App() {
 
                   <div className="purchase-subsection-header">
                     <h3 className="purchase-subsection-title">Product Information</h3>
-                    <div className="purchase-subsection-actions">
-                      <button
-                        type="button"
-                        className="product-action-btn"
-                        onClick={handleSavePurchaseProduct}
-                      >
-                        <span>{purchaseProductId ? 'Update Product' : 'Save Product'}</span>
-                      </button>
-                      {purchaseProductId && (
-                        <button
-                          type="button"
-                          className="product-action-btn"
-                          onClick={() => handleSelectPurchaseProduct('')}
-                        >
-                          <Plus />
-                          <span>New</span>
-                        </button>
-                      )}
-                    </div>
                   </div>
 
-                  {purchaseProductError && <div className="auth-error">{purchaseProductError}</div>}
-                  {purchaseProductMessage && (
-                    <div className="save-success">{purchaseProductMessage}</div>
-                  )}
+                  {purchaseProductEntries.map((entry, entryIndex) => (
+                    <div key={entry.entryId} className="purchase-product-block">
+                      <div className="purchase-subsection-header">
+                        <span className="purchase-product-badge">
+                          Product {entryIndex + 1}
+                        </span>
+                        <div className="purchase-subsection-actions">
+                          <button
+                            type="button"
+                            className="product-action-btn"
+                            onClick={() => handleSavePurchaseProductEntry(entry.entryId)}
+                          >
+                            <span>{entry.productId ? 'Update Product' : 'Save Product'}</span>
+                          </button>
+                          {entry.productId && (
+                            <button
+                              type="button"
+                              className="product-action-btn"
+                              onClick={() => handleSelectPurchaseProduct(entry.entryId, '')}
+                            >
+                              <Plus />
+                              <span>New</span>
+                            </button>
+                          )}
+                          {purchaseProductEntries.length > 1 && (
+                            <button
+                              type="button"
+                              className="product-action-btn product-delete-btn"
+                              onClick={() => handleRemovePurchaseProductEntry(entry.entryId)}
+                            >
+                              <Trash2 />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
 
-                  <label className="auth-field">
-                    <span>Select Existing Product (optional)</span>
-                    <select
-                      className="auth-select"
-                      value={purchaseProductId}
-                      onChange={(e) => handleSelectPurchaseProduct(e.target.value)}
-                    >
-                      <option value="">
-                        {products.length > 0
-                          ? 'Enter a new product (or select saved product)'
-                          : 'No saved products yet — enter details below'}
-                      </option>
-                      {products.map((product) => (
-                        <option key={product.id} value={product.id}>
-                          {product.productName}
-                          {product.size || product.color
-                            ? ` — ${[product.size, product.color].filter(Boolean).join(' / ')}`
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      {entry.error && <div className="auth-error">{entry.error}</div>}
+                      {entry.message && <div className="save-success">{entry.message}</div>}
 
-                  <label className="auth-field">
-                    <span>Product Name *</span>
-                    <input
-                      type="text"
-                      value={purchaseProductName}
-                      onChange={(e) => {
-                        setPurchaseProductName(e.target.value);
-                        setPurchaseProductError('');
-                        setPurchaseProductMessage('');
-                        setPurchaseFormError('');
-                        setPurchaseFormMessage('');
-                      }}
-                      placeholder="Enter product name"
-                      required
-                    />
-                  </label>
+                      <div className="discount-row">
+                        <label className="auth-field">
+                          <span>Select Existing Product (optional)</span>
+                          <select
+                            className="auth-select"
+                            value={entry.productId}
+                            onChange={(e) =>
+                              handleSelectPurchaseProduct(entry.entryId, e.target.value)
+                            }
+                          >
+                            <option value="">
+                              {products.length > 0
+                                ? 'Enter new (or select saved product)'
+                                : 'No saved products yet'}
+                            </option>
+                            {products.map((product) => (
+                              <option key={product.id} value={product.id}>
+                                {product.productName}
+                                {product.size || product.color
+                                  ? ` — ${[product.size, product.color].filter(Boolean).join(' / ')}`
+                                  : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
 
-                  <label className="auth-field">
-                    <span>Quantity *</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={purchaseProductQuantity}
-                      onChange={(e) => {
-                        setPurchaseProductQuantity(sanitizeNumericOrHyphen(e.target.value));
-                        setPurchaseProductError('');
-                        setPurchaseProductMessage('');
-                        setPurchaseFormError('');
-                        setPurchaseFormMessage('');
-                      }}
-                      placeholder='Enter quantity (numbers only, or "-" if none)'
-                      required
-                    />
-                  </label>
+                        <label className="auth-field">
+                          <span>Required Product (optional)</span>
+                          <select
+                            className="auth-select"
+                            value={entry.requiredProductId}
+                            onChange={(e) =>
+                              handleSelectRequiredProduct(entry.entryId, e.target.value)
+                            }
+                          >
+                            <option value="">
+                              {toBePurchasedItems.length > 0
+                                ? 'Select from To be Purchased List'
+                                : 'No required products yet'}
+                            </option>
+                            {toBePurchasedItems.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.productName}
+                                {item.size || item.color
+                                  ? ` — ${[item.size, item.color].filter(Boolean).join(' / ')}`
+                                  : ''}
+                                {item.status === 'purchased' ? ' (Purchased)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
 
-                  <label className="auth-field">
-                    <span>Size *</span>
-                    <input
-                      type="text"
-                      value={purchaseProductSize}
-                      onChange={(e) => {
-                        setPurchaseProductSize(e.target.value);
-                        setPurchaseProductError('');
-                        setPurchaseProductMessage('');
-                        setPurchaseFormError('');
-                        setPurchaseFormMessage('');
-                      }}
-                      placeholder="Enter size"
-                      required
-                    />
-                  </label>
+                      <label className="auth-field">
+                        <span>Product Name *</span>
+                        <input
+                          type="text"
+                          value={entry.productName}
+                          onChange={(e) =>
+                            handleUpdatePurchaseProductField(
+                              entry.entryId,
+                              'productName',
+                              e.target.value
+                            )
+                          }
+                          placeholder="Enter product name"
+                          required
+                        />
+                      </label>
 
-                  <label className="auth-field">
-                    <span>Color *</span>
-                    <input
-                      type="text"
-                      value={purchaseProductColor}
-                      onChange={(e) => {
-                        setPurchaseProductColor(e.target.value);
-                        setPurchaseProductError('');
-                        setPurchaseProductMessage('');
-                        setPurchaseFormError('');
-                        setPurchaseFormMessage('');
-                      }}
-                      placeholder="Enter color"
-                      required
-                    />
-                  </label>
+                      <label className="auth-field">
+                        <span>Size *</span>
+                        <input
+                          type="text"
+                          value={entry.size}
+                          onChange={(e) =>
+                            handleUpdatePurchaseProductField(entry.entryId, 'size', e.target.value)
+                          }
+                          placeholder="Enter size"
+                          required
+                        />
+                      </label>
 
-                  <label className="auth-field">
-                    <span>Price *</span>
-                    <input
-                      type="text"
-                      value={purchaseProductPrice}
-                      onChange={(e) => {
-                        setPurchaseProductPrice(e.target.value);
-                        setPurchaseProductError('');
-                        setPurchaseProductMessage('');
-                        setPurchaseFormError('');
-                        setPurchaseFormMessage('');
-                      }}
-                      placeholder="Enter price"
-                      required
-                    />
-                  </label>
+                      <label className="auth-field">
+                        <span>Color *</span>
+                        <input
+                          type="text"
+                          value={entry.color}
+                          onChange={(e) =>
+                            handleUpdatePurchaseProductField(entry.entryId, 'color', e.target.value)
+                          }
+                          placeholder="Enter color"
+                          required
+                        />
+                      </label>
 
-                  {purchaseProductExtraFields.length > 0 && (
+                      <label className="auth-field">
+                        <span>Purchase Price *</span>
+                        <div className="currency-input-wrap">
+                          <span className="currency-symbol" aria-hidden="true">
+                            ৳
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={entry.price}
+                            onChange={(e) =>
+                              handleUpdatePurchaseProductField(
+                                entry.entryId,
+                                'price',
+                                sanitizeDecimalOrHyphen(e.target.value)
+                              )
+                            }
+                            placeholder='Enter purchase price (numbers only, or "-" if none)'
+                            required
+                          />
+                        </div>
+                      </label>
+
+                      <label className="auth-field">
+                        <span>Purchase Quantity *</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={entry.purchaseQuantity}
+                          onChange={(e) =>
+                            handleUpdatePurchaseProductField(
+                              entry.entryId,
+                              'purchaseQuantity',
+                              sanitizeNumericOrHyphen(e.target.value)
+                            )
+                          }
+                          placeholder='Enter purchase quantity (numbers only, or "-" if none)'
+                          required
+                        />
+                      </label>
+
+                      <label className="auth-field">
+                        <span>Total Cost *</span>
+                        <div className="currency-input-wrap">
+                          <span className="currency-symbol" aria-hidden="true">
+                            ৳
+                          </span>
+                          <input
+                            type="text"
+                            className="readonly-input"
+                            value={computeTotalCost(entry.price, entry.purchaseQuantity)}
+                            placeholder="Auto-calculated (Purchase Price × Purchase Quantity)"
+                            readOnly
+                            required
+                          />
+                        </div>
+                      </label>
+
+                      {entry.extraFields.length > 0 && (
+                        <div className="dynamic-fields">
+                          {entry.extraFields.map((field, fieldIndex) => (
+                            <div key={field.id} className="dynamic-field-row">
+                              <input
+                                type="text"
+                                className="field-input"
+                                value={field.name}
+                                onChange={(e) =>
+                                  handlePurchaseProductExtraFieldChange(
+                                    entry.entryId,
+                                    field.id,
+                                    'name',
+                                    e.target.value
+                                  )
+                                }
+                                placeholder={`Extra field ${fieldIndex + 1} name`}
+                                aria-label={`Extra field ${fieldIndex + 1} name`}
+                              />
+                              <input
+                                type="text"
+                                className="field-input"
+                                value={field.value}
+                                onChange={(e) =>
+                                  handlePurchaseProductExtraFieldChange(
+                                    entry.entryId,
+                                    field.id,
+                                    'value',
+                                    e.target.value
+                                  )
+                                }
+                                placeholder="Value"
+                                aria-label={`Extra field ${fieldIndex + 1} value`}
+                              />
+                              <button
+                                type="button"
+                                className="remove-field-btn"
+                                onClick={() =>
+                                  handleRemovePurchaseProductExtraField(entry.entryId, field.id)
+                                }
+                                aria-label="Remove field"
+                              >
+                                <Trash2 />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        className="add-field-btn"
+                        onClick={() => handleAddPurchaseProductExtraField(entry.entryId)}
+                      >
+                        <Plus />
+                        <span>Add Field</span>
+                      </button>
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    className="add-field-btn add-product-entry-btn"
+                    onClick={handleAddPurchaseProductEntry}
+                  >
+                    <Plus />
+                    <span>Add Another Product</span>
+                  </button>
+
+                  <hr className="purchase-section-divider" />
+
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Pricing &amp; Profit</h3>
+                  </div>
+
+                  {purchaseProductEntries.map((entry, entryIndex) => {
+                    const computed = computePricingFromSellingPrice(
+                      entry.price,
+                      entry.sellingPrice,
+                      entry.purchaseQuantity,
+                      purchaseDiscount
+                    );
+                    return (
+                      <div key={`pricing-${entry.entryId}`} className="purchase-pricing-block">
+                        {purchaseProductEntries.length > 1 && (
+                          <div className="purchase-product-badge">
+                            Product {entryIndex + 1}
+                            {entry.productName.trim() ? ` — ${entry.productName.trim()}` : ''}
+                          </div>
+                        )}
+
+                        <div className="auth-field">
+                          <div className="field-label-row">
+                            <span>Selling Price *</span>
+                            <div className="unit-switch" role="group" aria-label="Selling Price unit">
+                              <button
+                                type="button"
+                                className={`unit-switch-btn ${entry.sellingPriceMode === 'taka' ? 'active' : ''
+                                  }`}
+                                onClick={() =>
+                                  handleToggleEntryUnitMode(
+                                    entry.entryId,
+                                    'sellingPriceMode',
+                                    'taka'
+                                  )
+                                }
+                              >
+                                ৳
+                              </button>
+                              <button
+                                type="button"
+                                className={`unit-switch-btn ${entry.sellingPriceMode === 'percent' ? 'active' : ''
+                                  }`}
+                                onClick={() =>
+                                  handleToggleEntryUnitMode(
+                                    entry.entryId,
+                                    'sellingPriceMode',
+                                    'percent'
+                                  )
+                                }
+                              >
+                                %
+                              </button>
+                            </div>
+                          </div>
+
+                          {entry.sellingPriceMode === 'taka' ? (
+                            <div className="currency-input-wrap">
+                              <span className="currency-symbol" aria-hidden="true">
+                                ৳
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={entry.sellingPrice}
+                                onChange={(e) =>
+                                  handleUpdatePurchaseProductField(
+                                    entry.entryId,
+                                    'sellingPrice',
+                                    sanitizeDecimalOrHyphen(e.target.value)
+                                  )
+                                }
+                                placeholder="Enter selling price in ৳"
+                                required
+                              />
+                            </div>
+                          ) : (
+                            <div className="percent-input-wrap">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={entry.sellingPricePercent}
+                                onChange={(e) =>
+                                  handleUpdateSellingPricePercent(entry.entryId, e.target.value)
+                                }
+                                placeholder="Enter selling price % (e.g. 120)"
+                                required
+                              />
+                              <span className="percent-symbol" aria-hidden="true">
+                                %
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="discount-row">
+                          <div className="auth-field">
+                            <div className="field-label-row">
+                              <span>Profit *</span>
+                              <div className="unit-switch" role="group" aria-label="Profit unit">
+                                <button
+                                  type="button"
+                                  className={`unit-switch-btn ${entry.profitMode === 'taka' ? 'active' : ''
+                                    }`}
+                                  onClick={() =>
+                                    handleToggleEntryUnitMode(entry.entryId, 'profitMode', 'taka')
+                                  }
+                                >
+                                  ৳
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`unit-switch-btn ${entry.profitMode === 'percent' ? 'active' : ''
+                                    }`}
+                                  onClick={() =>
+                                    handleToggleEntryUnitMode(
+                                      entry.entryId,
+                                      'profitMode',
+                                      'percent'
+                                    )
+                                  }
+                                >
+                                  %
+                                </button>
+                              </div>
+                            </div>
+
+                            {entry.profitMode === 'taka' ? (
+                              <div className="currency-input-wrap">
+                                <span className="currency-symbol" aria-hidden="true">
+                                  ৳
+                                </span>
+                                <input
+                                  type="text"
+                                  className="readonly-input"
+                                  value={computed.profitAmount}
+                                  placeholder="Auto-calculated"
+                                  readOnly
+                                  required
+                                />
+                              </div>
+                            ) : (
+                              <div className="percent-input-wrap">
+                                <input
+                                  type="text"
+                                  className="readonly-input"
+                                  value={computed.profitPercent}
+                                  placeholder="Auto-calculated"
+                                  readOnly
+                                  required
+                                />
+                                <span className="percent-symbol" aria-hidden="true">
+                                  %
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="auth-field">
+                            <div className="field-label-row">
+                              <span>Profit Per Unit</span>
+                              <div
+                                className="unit-switch"
+                                role="group"
+                                aria-label="Profit Per Unit unit"
+                              >
+                                <button
+                                  type="button"
+                                  className={`unit-switch-btn ${entry.profitPerUnitMode === 'taka' ? 'active' : ''
+                                    }`}
+                                  onClick={() =>
+                                    handleToggleEntryUnitMode(
+                                      entry.entryId,
+                                      'profitPerUnitMode',
+                                      'taka'
+                                    )
+                                  }
+                                >
+                                  ৳
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`unit-switch-btn ${entry.profitPerUnitMode === 'percent' ? 'active' : ''
+                                    }`}
+                                  onClick={() =>
+                                    handleToggleEntryUnitMode(
+                                      entry.entryId,
+                                      'profitPerUnitMode',
+                                      'percent'
+                                    )
+                                  }
+                                >
+                                  %
+                                </button>
+                              </div>
+                            </div>
+
+                            {entry.profitPerUnitMode === 'taka' ? (
+                              <div className="currency-input-wrap">
+                                <span className="currency-symbol" aria-hidden="true">
+                                  ৳
+                                </span>
+                                <input
+                                  type="text"
+                                  className="readonly-input"
+                                  value={computed.profitPerUnitAmount}
+                                  placeholder="Auto-calculated"
+                                  readOnly
+                                />
+                              </div>
+                            ) : (
+                              <div className="percent-input-wrap">
+                                <input
+                                  type="text"
+                                  className="readonly-input"
+                                  value={computed.profitPerUnitPercent}
+                                  placeholder="Auto-calculated"
+                                  readOnly
+                                />
+                                <span className="percent-symbol" aria-hidden="true">
+                                  %
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {purchasePricingExtraFields.length > 0 && (
                     <div className="dynamic-fields">
-                      {purchaseProductExtraFields.map((field, index) => (
+                      {purchasePricingExtraFields.map((field, index) => (
                         <div key={field.id} className="dynamic-field-row">
                           <input
                             type="text"
                             className="field-input"
                             value={field.name}
                             onChange={(e) =>
-                              handlePurchaseProductExtraFieldChange(
-                                field.id,
-                                'name',
-                                e.target.value
+                              setPurchasePricingExtraFields((prev) =>
+                                prev.map((f) =>
+                                  f.id === field.id ? { ...f, name: e.target.value } : f
+                                )
                               )
                             }
                             placeholder={`Extra field ${index + 1} name`}
-                            aria-label={`Extra field ${index + 1} name`}
+                            aria-label={`Pricing extra field ${index + 1} name`}
                           />
                           <input
                             type="text"
                             className="field-input"
                             value={field.value}
                             onChange={(e) =>
-                              handlePurchaseProductExtraFieldChange(
-                                field.id,
-                                'value',
-                                e.target.value
+                              setPurchasePricingExtraFields((prev) =>
+                                prev.map((f) =>
+                                  f.id === field.id ? { ...f, value: e.target.value } : f
+                                )
                               )
                             }
                             placeholder="Value"
-                            aria-label={`Extra field ${index + 1} value`}
+                            aria-label={`Pricing extra field ${index + 1} value`}
                           />
                           <button
                             type="button"
                             className="remove-field-btn"
-                            onClick={() => handleRemovePurchaseProductExtraField(field.id)}
+                            onClick={() =>
+                              setPurchasePricingExtraFields((prev) =>
+                                prev.filter((f) => f.id !== field.id)
+                              )
+                            }
                             aria-label="Remove field"
                           >
                             <Trash2 />
@@ -2341,11 +5217,174 @@ export default function App() {
                   <button
                     type="button"
                     className="add-field-btn"
-                    onClick={handleAddPurchaseProductExtraField}
+                    onClick={() =>
+                      setPurchasePricingExtraFields((prev) => [...prev, createEmptyField()])
+                    }
                   >
                     <Plus />
                     <span>Add Field</span>
                   </button>
+
+                  <hr className="purchase-section-divider" />
+
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Purchase Date &amp; Details</h3>
+                  </div>
+
+                  {purchaseDateError && <div className="auth-error">{purchaseDateError}</div>}
+
+                  <label className="auth-field">
+                    <span>Date *</span>
+                    <input
+                      type="date"
+                      value={purchaseDate}
+                      onChange={(e) => {
+                        setPurchaseDate(e.target.value);
+                        setPurchaseDateError('');
+                        setPurchaseFormError('');
+                        setPurchaseFormMessage('');
+                      }}
+                      required
+                    />
+                  </label>
+
+                  {purchaseDateExtraFields.length > 0 && (
+                    <div className="dynamic-fields">
+                      {purchaseDateExtraFields.map((field, index) => (
+                        <div key={field.id} className="dynamic-field-row">
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.name}
+                            onChange={(e) =>
+                              setPurchaseDateExtraFields((prev) =>
+                                prev.map((f) =>
+                                  f.id === field.id ? { ...f, name: e.target.value } : f
+                                )
+                              )
+                            }
+                            placeholder={`Extra field ${index + 1} name`}
+                            aria-label={`Date extra field ${index + 1} name`}
+                          />
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.value}
+                            onChange={(e) =>
+                              setPurchaseDateExtraFields((prev) =>
+                                prev.map((f) =>
+                                  f.id === field.id ? { ...f, value: e.target.value } : f
+                                )
+                              )
+                            }
+                            placeholder="Value"
+                            aria-label={`Date extra field ${index + 1} value`}
+                          />
+                          <button
+                            type="button"
+                            className="remove-field-btn"
+                            onClick={() =>
+                              setPurchaseDateExtraFields((prev) =>
+                                prev.filter((f) => f.id !== field.id)
+                              )
+                            }
+                            aria-label="Remove field"
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="add-field-btn"
+                    onClick={() =>
+                      setPurchaseDateExtraFields((prev) => [...prev, createEmptyField()])
+                    }
+                  >
+                    <Plus />
+                    <span>Add Field</span>
+                  </button>
+
+                  <hr className="purchase-section-divider" />
+
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Discount &amp; Total</h3>
+                  </div>
+
+                  {purchaseDiscountError && (
+                    <div className="auth-error">{purchaseDiscountError}</div>
+                  )}
+
+                  <label className="auth-field">
+                    <span>Total Price</span>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        className="readonly-input"
+                        value={formattedPurchaseTotalBeforeDiscount}
+                        placeholder="Auto-calculated sum of all products"
+                        readOnly
+                      />
+                    </div>
+                  </label>
+
+                  <div className="discount-row">
+                    <label className="auth-field">
+                      <span>Discount *</span>
+                      <div className="percent-input-wrap">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={purchaseDiscount}
+                          onChange={(e) => handleUpdatePurchaseDiscount(e.target.value)}
+                          placeholder="Enter discount % (e.g. 0, 10)"
+                          required
+                        />
+                        <span className="percent-symbol" aria-hidden="true">
+                          %
+                        </span>
+                      </div>
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Price After Discount *</span>
+                      <div className="currency-input-wrap">
+                        <span className="currency-symbol" aria-hidden="true">
+                          ৳
+                        </span>
+                        <input
+                          type="text"
+                          className="readonly-input"
+                          value={computedPriceAfterDiscount}
+                          placeholder="Auto-calculated"
+                          readOnly
+                          required
+                        />
+                      </div>
+                    </label>
+                  </div>
+
+                  <label className="auth-field">
+                    <span>Discount Per Unit</span>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        className="readonly-input"
+                        value={computedDiscountPerUnit}
+                        placeholder="Auto-calculated"
+                        readOnly
+                      />
+                    </div>
+                  </label>
 
                   <button type="submit" className="auth-submit">
                     Save Purchase
@@ -2385,9 +5424,8 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    className={`manage-action-btn manage-delete-btn ${
-                      dealerAction === 'delete' ? 'active' : ''
-                    }`}
+                    className={`manage-action-btn manage-delete-btn ${dealerAction === 'delete' ? 'active' : ''
+                      }`}
                     onClick={() => {
                       setDealerAction('delete');
                       setEditingDealerId(null);
@@ -2621,6 +5659,98 @@ export default function App() {
                                       type="button"
                                       className="product-action-btn product-delete-btn"
                                       onClick={() => handleDeleteDealer(dealer.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activePurchaseTab === 'invoices' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      invoicesAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setInvoicesAction((prev) => (prev === 'delete' ? null : 'delete'))
+                    }
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  {invoices.length === 0 ? (
+                    <div className="search-empty">No invoices saved yet.</div>
+                  ) : (
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint">
+                        Click any invoice row to view, print, download, or delete.
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Invoice No</th>
+                              <th>Date</th>
+                              <th>Dealer Name</th>
+                              <th>Company</th>
+                              <th>Items</th>
+                              <th>Total Price</th>
+                              <th>Discount</th>
+                              <th>Price After Discount</th>
+                              {invoicesAction === 'delete' && (
+                                <th className="excel-col-action">Action</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {invoices.map((inv, index) => (
+                              <tr
+                                key={inv.id}
+                                className="excel-row"
+                                tabIndex={0}
+                                onClick={() => setActiveInvoicePopup(inv)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setActiveInvoicePopup(inv);
+                                  }
+                                }}
+                              >
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td>{inv.invoiceNumber}</td>
+                                <td>{formatExcelCell(inv.date)}</td>
+                                <td>{formatExcelCell(inv.dealer.dealerName)}</td>
+                                <td>{formatExcelCell(inv.dealer.company)}</td>
+                                <td>{inv.items.length}</td>
+                                <td>{formatTakaCell(inv.totalPrice)}</td>
+                                <td>{inv.discountPercent ? `${inv.discountPercent}%` : '-'}</td>
+                                <td>{formatTakaCell(inv.priceAfterDiscount)}</td>
+                                {invoicesAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteInvoice(inv.id)}
                                     >
                                       <Trash2 />
                                       <span>Delete</span>
@@ -2980,6 +6110,221 @@ export default function App() {
           </div>
         )}
       </main>
+      {congratsInvoice && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="congrats-modal-title"
+          onClick={() => setCongratsInvoice(null)}
+        >
+          <div className="modal-card congrats-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="congrats-icon">
+              <Check />
+            </div>
+            <h2 id="congrats-modal-title" className="congrats-title">
+              Congratulations!!! Product successfully purchased.
+            </h2>
+            <p className="congrats-sub">
+              Invoice <strong>{congratsInvoice.invoiceNumber}</strong> has been saved automatically
+              to the Invoices tab.
+            </p>
+            <div className="congrats-actions">
+              <button
+                type="button"
+                className="product-save-btn invoice-gen-btn"
+                onClick={() => {
+                  const inv = congratsInvoice;
+                  setCongratsInvoice(null);
+                  setActiveInvoicePopup(inv);
+                }}
+              >
+                <Receipt />
+                <span>Generate Invoice</span>
+              </button>
+              <button
+                type="button"
+                className="product-cancel-btn"
+                onClick={() => setCongratsInvoice(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeInvoicePopup && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="invoice-modal-title"
+          onClick={() => setActiveInvoicePopup(null)}
+        >
+          <div className="modal-card invoice-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header invoice-modal-topbar">
+              <div className="invoice-modal-title-group">
+                <h2 id="invoice-modal-title" className="modal-title">
+                  Purchase Invoice — {activeInvoicePopup.invoiceNumber}
+                </h2>
+              </div>
+              <div className="invoice-modal-actions">
+                <button
+                  type="button"
+                  className="product-action-btn"
+                  onClick={() => printInvoiceDocument(activeInvoicePopup)}
+                >
+                  <Printer />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  className="product-save-btn invoice-gen-btn"
+                  onClick={() => downloadInvoiceDocument(activeInvoicePopup)}
+                >
+                  <Download />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  className="product-action-btn product-delete-btn"
+                  onClick={() => handleDeleteInvoice(activeInvoicePopup.id)}
+                >
+                  <Trash2 />
+                  <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  onClick={() => setActiveInvoicePopup(null)}
+                  aria-label="Close invoice"
+                >
+                  <X />
+                </button>
+              </div>
+            </div>
+
+            <div className="invoice-sheet">
+              <div className="invoice-sheet-header">
+                <div className="brand invoice-brand">
+                  <div className="brand-box" aria-hidden="true">
+                    A
+                  </div>
+                  <div className="brand-name">Axelon</div>
+                </div>
+                <div className="invoice-meta">
+                  <div className="invoice-meta-label">PURCHASE INVOICE</div>
+                  <div>
+                    Invoice No: <strong>{activeInvoicePopup.invoiceNumber}</strong>
+                  </div>
+                  <div>Date: {formatExcelCell(activeInvoicePopup.date)}</div>
+                </div>
+              </div>
+
+              <div className="invoice-info-grid">
+                <div className="invoice-info-box">
+                  <h3>Dealer Information</h3>
+                  <div>
+                    <span>Dealer Name:</span>{' '}
+                    <strong>{formatExcelCell(activeInvoicePopup.dealer.dealerName)}</strong>
+                  </div>
+                  <div>
+                    <span>Phone:</span>{' '}
+                    <strong>{formatExcelCell(activeInvoicePopup.dealer.phoneNumber)}</strong>
+                  </div>
+                  <div>
+                    <span>Company:</span>{' '}
+                    <strong>{formatExcelCell(activeInvoicePopup.dealer.company)}</strong>
+                  </div>
+                  {activeInvoicePopup.dealer.extraFields.map((field) => (
+                    <div key={field.id}>
+                      <span>{field.name || 'Detail'}:</span>{' '}
+                      <strong>{formatExcelCell(field.value)}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="invoice-info-box">
+                  <h3>Purchase Details</h3>
+                  <div>
+                    <span>Purchase Date:</span>{' '}
+                    <strong>{formatExcelCell(activeInvoicePopup.date)}</strong>
+                  </div>
+                  <div>
+                    <span>Total Items:</span> <strong>{activeInvoicePopup.items.length}</strong>
+                  </div>
+                  {activeInvoicePopup.dateExtraFields.map((field) => (
+                    <div key={field.id}>
+                      <span>{field.name || 'Detail'}:</span>{' '}
+                      <strong>{formatExcelCell(field.value)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="excel-table-wrap invoice-table-wrap">
+                <table className="excel-table">
+                  <thead>
+                    <tr>
+                      <th className="excel-col-num">#</th>
+                      <th>Product</th>
+                      <th>Size</th>
+                      <th>Color</th>
+                      <th>Purchase Price</th>
+                      <th>Qty</th>
+                      <th>Total Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeInvoicePopup.items.map((item, idx) => (
+                      <tr key={`${activeInvoicePopup.id}-item-${idx}`}>
+                        <td className="excel-col-num">{idx + 1}</td>
+                        <td>
+                          <div className="invoice-item-name">{item.productName}</div>
+                          {item.extraFields.length > 0 && (
+                            <div className="invoice-item-extras">
+                              {item.extraFields
+                                .map((f) => `${f.name || 'Extra'}: ${f.value || '-'}`)
+                                .join(' | ')}
+                            </div>
+                          )}
+                        </td>
+                        <td>{formatExcelCell(item.size)}</td>
+                        <td>{formatExcelCell(item.color)}</td>
+                        <td>{formatTakaCell(item.purchasePrice)}</td>
+                        <td>{formatExcelCell(item.purchaseQuantity)}</td>
+                        <td>
+                          <strong>{formatTakaCell(item.totalCost)}</strong>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="invoice-totals">
+                <div className="invoice-total-row">
+                  <span>Total Price</span>
+                  <span>{formatTakaCell(activeInvoicePopup.totalPrice)}</span>
+                </div>
+                <div className="invoice-total-row">
+                  <span>Discount</span>
+                  <span>{activeInvoicePopup.discountPercent}%</span>
+                </div>
+                <div className="invoice-total-row">
+                  <span>Discount Per Unit</span>
+                  <span>{formatTakaCell(activeInvoicePopup.discountPerUnit)}</span>
+                </div>
+                <div className="invoice-total-row invoice-total-final">
+                  <span>Price After Discount</span>
+                  <span>{formatTakaCell(activeInvoicePopup.priceAfterDiscount)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
