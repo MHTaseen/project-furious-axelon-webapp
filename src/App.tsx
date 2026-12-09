@@ -8,23 +8,32 @@ import {
   EyeOff,
   FileText,
   Globe,
+  Layers,
   LogOut,
   Menu,
   Moon,
   Package,
+  Palette,
   Pencil,
   Plus,
   Printer,
   Receipt,
+  Ruler,
+  Search,
   Settings,
+  ShoppingBag,
   ShoppingCart,
   Sun,
   Trash2,
+  TrendingDown,
+  TrendingUp,
   Truck,
   User,
   UserPlus,
   Users,
+  Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 
 interface AdminAccount {
@@ -94,6 +103,95 @@ interface Dealer {
   createdAt: string;
 }
 
+interface Client {
+  id: string;
+  clientName: string;
+  phoneNumber: string;
+  email: string;
+  extraFields: CustomField[];
+  createdAt: string;
+}
+
+interface SaleRecord {
+  id: string;
+  invoiceNumber: string;
+  clientId: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail: string;
+  clientExtraFields: CustomField[];
+  productId: string;
+  productName: string;
+  size: string;
+  color: string;
+  sellingPrice: string;
+  quantity: string;
+  date: string;
+  discountValue: string;
+  discountMode: 'taka' | 'percent';
+  totalPrice: string;
+  priceAfterDiscount: string;
+  extraFields: CustomField[];
+  createdAt: string;
+}
+
+interface ConfirmDialogState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  variant: 'primary' | 'danger';
+  onConfirm: () => void;
+}
+
+interface StockPurchaseEntry {
+  invoiceNumber: string;
+  date: string;
+  dealerName: string;
+  dealerCompany: string;
+  size: string;
+  color: string;
+  purchasePrice: string;
+  quantity: number;
+  rawQuantity: string;
+  totalCost: string;
+  extraFields: CustomField[];
+}
+
+interface StockSellEntry {
+  invoiceNumber: string;
+  date: string;
+  clientName: string;
+  clientPhone: string;
+  size: string;
+  color: string;
+  sellingPrice: string;
+  quantity: number;
+  rawQuantity: string;
+  totalPrice: string;
+  discountLabel: string;
+  priceAfterDiscount: string;
+  extraFields: CustomField[];
+}
+
+interface StockSummaryItem {
+  key: string;
+  productName: string;
+  purchasedQty: number;
+  soldQty: number;
+  currentQty: number;
+  purchaseEntries: StockPurchaseEntry[];
+  sellEntries: StockSellEntry[];
+}
+
+interface ExpenseRecord {
+  id: string;
+  category: 'electricity-bill' | 'staff-salary' | 'others';
+  date: string;
+  detailLabel: string;
+  amount: string;
+  createdAt: string;
+}
+
 interface InvoiceProductItem {
   productName: string;
   size: string;
@@ -159,6 +257,127 @@ const PRODUCTS_STORAGE_KEY = 'furious_products';
 const DEALERS_STORAGE_KEY = 'furious_dealers';
 const TO_BE_PURCHASED_STORAGE_KEY = 'furious_to_be_purchased';
 const INVOICES_STORAGE_KEY = 'furious_invoices';
+const SIZES_STORAGE_KEY = 'furious_sizes';
+const COLORS_STORAGE_KEY = 'furious_colors';
+const CLIENTS_STORAGE_KEY = 'furious_clients';
+const SALES_STORAGE_KEY = 'furious_sales';
+const EXPENSES_STORAGE_KEY = 'furious_expenses';
+
+function loadExpenses(): ExpenseRecord[] {
+  try {
+    const raw = localStorage.getItem(EXPENSES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Partial<ExpenseRecord>[]).map((exp, idx) => ({
+      id: typeof exp.id === 'string' ? exp.id : `${Date.now()}-${idx}`,
+      category:
+        exp.category === 'electricity-bill' ||
+        exp.category === 'staff-salary' ||
+        exp.category === 'others'
+          ? exp.category
+          : 'others',
+      date: typeof exp.date === 'string' && exp.date.trim() ? exp.date : getTodayDateString(),
+      detailLabel: typeof exp.detailLabel === 'string' ? exp.detailLabel : '',
+      amount: typeof exp.amount === 'string' ? exp.amount : '',
+      createdAt: typeof exp.createdAt === 'string' ? exp.createdAt : new Date().toISOString(),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function getExpenseDisplayName(expense: ExpenseRecord): string {
+  const detail = expense.detailLabel.trim();
+  if (expense.category === 'electricity-bill') {
+    return detail ? `Electricity Bill (${detail})` : 'Electricity Bill';
+  }
+  if (expense.category === 'staff-salary') {
+    return detail ? `Staff Salary (${detail})` : 'Staff Salary';
+  }
+  return detail ? `Others (${detail})` : 'Others';
+}
+
+function getExpenseCategoryLabel(category: ExpenseRecord['category']): string {
+  if (category === 'electricity-bill') return 'Electricity Bill';
+  if (category === 'staff-salary') return 'Staff Salary';
+  return 'Others';
+}
+
+function loadStringList(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadClients(): Client[] {
+  try {
+    const raw = localStorage.getItem(CLIENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Client[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadSales(): SaleRecord[] {
+  try {
+    const raw = localStorage.getItem(SALES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as Partial<SaleRecord>[]).map((sale, idx) => ({
+      id: typeof sale.id === 'string' ? sale.id : `${Date.now()}-${idx}`,
+      invoiceNumber:
+        typeof sale.invoiceNumber === 'string' && sale.invoiceNumber.trim()
+          ? sale.invoiceNumber
+          : `SINV-${String(parsed.length - idx).padStart(4, '0')}`,
+      clientId: typeof sale.clientId === 'string' ? sale.clientId : '',
+      clientName: typeof sale.clientName === 'string' ? sale.clientName : '',
+      clientPhone: typeof sale.clientPhone === 'string' ? sale.clientPhone : '',
+      clientEmail: typeof sale.clientEmail === 'string' ? sale.clientEmail : '',
+      clientExtraFields: Array.isArray(sale.clientExtraFields) ? sale.clientExtraFields : [],
+      productId: typeof sale.productId === 'string' ? sale.productId : '',
+      productName: typeof sale.productName === 'string' ? sale.productName : '',
+      size: typeof sale.size === 'string' ? sale.size : '',
+      color: typeof sale.color === 'string' ? sale.color : '',
+      sellingPrice: typeof sale.sellingPrice === 'string' ? sale.sellingPrice : '',
+      quantity: typeof sale.quantity === 'string' ? sale.quantity : '',
+      date: typeof sale.date === 'string' ? sale.date : '',
+      discountValue: typeof sale.discountValue === 'string' ? sale.discountValue : '0',
+      discountMode: sale.discountMode === 'percent' ? 'percent' : 'taka',
+      totalPrice: typeof sale.totalPrice === 'string' ? sale.totalPrice : '',
+      priceAfterDiscount:
+        typeof sale.priceAfterDiscount === 'string' ? sale.priceAfterDiscount : '',
+      extraFields: Array.isArray(sale.extraFields) ? sale.extraFields : [],
+      createdAt: typeof sale.createdAt === 'string' ? sale.createdAt : new Date().toISOString(),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function parseMultiTokens(value: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  if (trimmed === '-') return ['-'];
+  return trimmed
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+}
+
+function joinMultiTokens(tokens: string[]): string {
+  return tokens.join(', ');
+}
 
 function createEmptyField(): CustomField {
   return {
@@ -442,6 +661,43 @@ function isSameToBePurchasedDetails(
     a.date.trim().toLowerCase() === b.date.trim().toLowerCase() &&
     normalizeExtraFieldsSignature(a.extraFields) === normalizeExtraFieldsSignature(b.extraFields)
   );
+}
+
+function getPurchaseProductIdentityKey(item: {
+  productName: string;
+  size: string;
+  color: string;
+}): string | null {
+  const name = item.productName.trim().toLowerCase();
+  const size = item.size.trim().toLowerCase();
+  const color = item.color.trim().toLowerCase();
+  if (!name || !size || !color) return null;
+  return `${name}|||${size}|||${color}`;
+}
+
+function isSamePurchaseProductEntry(
+  a: {
+    productId?: string;
+    requiredProductId?: string;
+    productName: string;
+    size: string;
+    color: string;
+  },
+  b: {
+    productId?: string;
+    requiredProductId?: string;
+    productName: string;
+    size: string;
+    color: string;
+  }
+): boolean {
+  if (a.productId && b.productId && a.productId === b.productId) return true;
+  if (a.requiredProductId && b.requiredProductId && a.requiredProductId === b.requiredProductId) {
+    return true;
+  }
+  const keyA = getPurchaseProductIdentityKey(a);
+  const keyB = getPurchaseProductIdentityKey(b);
+  return keyA !== null && keyB !== null && keyA === keyB;
 }
 
 function loadProducts(): Product[] {
@@ -814,6 +1070,228 @@ function downloadInvoiceDocument(invoice: PurchaseInvoice): void {
   URL.revokeObjectURL(url);
 }
 
+function formatSellDiscountLabel(sale: SaleRecord): string {
+  const val = sale.discountValue.trim();
+  if (!val || val === '-') return '-';
+  return sale.discountMode === 'percent' ? `${val}%` : `৳ ${val}`;
+}
+
+function buildSellInvoiceDocumentHtml(sale: SaleRecord): string {
+  const clientExtrasHtml = sale.clientExtraFields
+    .filter((f) => f.name.trim() || f.value.trim())
+    .map(
+      (f) =>
+        `<div><span class="label">${escapeHtml(f.name || 'Detail')}:</span> ${escapeHtml(
+          f.value || '-'
+        )}</div>`
+    )
+    .join('');
+
+  const productExtras = sale.extraFields
+    .filter((f) => f.name.trim() || f.value.trim())
+    .map((f) => `${escapeHtml(f.name || 'Extra')}: ${escapeHtml(f.value || '-')}`)
+    .join(' | ');
+
+  const finalPrice = sale.priceAfterDiscount || sale.totalPrice;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sell Invoice ${escapeHtml(sale.invoiceNumber)} - Axelon</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #0f172a; padding: 32px; background: #ffffff; }
+    .invoice { max-width: 780px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 20px; border-bottom: 2px solid #0f172a; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-box { width: 34px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #0c234b 0%, #1d4ed8 55%, #38bdf8 100%); color: #fff; font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+    .brand-name { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
+    .meta { text-align: right; font-size: 13px; color: #475569; line-height: 1.6; }
+    .meta strong { color: #0f172a; font-size: 15px; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+    .info-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; font-size: 13px; line-height: 1.65; background: #f8fafc; }
+    .info-box h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 6px; }
+    .label { color: #475569; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 13px; }
+    th, td { border: 1px solid #e2e8f0; padding: 10px 12px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-weight: 700; }
+    .num { width: 40px; text-align: center; }
+    .right { text-align: right; }
+    .sub { font-size: 11.5px; color: #64748b; margin-top: 3px; }
+    .totals { margin-left: auto; max-width: 320px; font-size: 13.5px; }
+    .total-row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #e2e8f0; }
+    .total-row.final { border-bottom: none; border-top: 2px solid #0f172a; padding-top: 10px; margin-top: 4px; font-size: 15px; font-weight: 700; }
+    @media print { body { padding: 0; } .invoice { border: none; } }
+  </style>
+</head>
+<body>
+  <div class="invoice">
+    <div class="header">
+      <div class="brand">
+        <div class="brand-box">A</div>
+        <div class="brand-name">Axelon</div>
+      </div>
+      <div class="meta">
+        <div><strong>SELL INVOICE</strong></div>
+        <div>Invoice No: <strong>${escapeHtml(sale.invoiceNumber)}</strong></div>
+        <div>Date: ${escapeHtml(formatExcelCell(sale.date))}</div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-box">
+        <h3>Client Information</h3>
+        <div><span class="label">Client Name:</span> ${escapeHtml(formatExcelCell(sale.clientName))}</div>
+        <div><span class="label">Phone:</span> ${escapeHtml(formatExcelCell(sale.clientPhone))}</div>
+        <div><span class="label">Email:</span> ${escapeHtml(formatExcelCell(sale.clientEmail))}</div>
+        ${clientExtrasHtml}
+      </div>
+      <div class="info-box">
+        <h3>Sale Details</h3>
+        <div><span class="label">Sale Date:</span> ${escapeHtml(formatExcelCell(sale.date))}</div>
+        <div><span class="label">Quantity Sold:</span> ${escapeHtml(formatExcelCell(sale.quantity))}</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th class="num">#</th>
+          <th>Product</th>
+          <th>Size</th>
+          <th>Color</th>
+          <th>Selling Price</th>
+          <th>Qty</th>
+          <th class="right">Total Price</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="num">1</td>
+          <td>
+            <strong>${escapeHtml(sale.productName)}</strong>
+            ${productExtras ? `<div class="sub">${productExtras}</div>` : ''}
+          </td>
+          <td>${escapeHtml(formatExcelCell(sale.size))}</td>
+          <td>${escapeHtml(formatExcelCell(sale.color))}</td>
+          <td>${escapeHtml(formatTakaCell(sale.sellingPrice))}</td>
+          <td>${escapeHtml(formatExcelCell(sale.quantity))}</td>
+          <td class="right"><strong>${escapeHtml(formatTakaCell(sale.totalPrice))}</strong></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="totals">
+      <div class="total-row"><span>Total Price</span><span>${escapeHtml(formatTakaCell(sale.totalPrice))}</span></div>
+      <div class="total-row"><span>Discount</span><span>${escapeHtml(formatSellDiscountLabel(sale))}</span></div>
+      <div class="total-row final"><span>Price After Discount</span><span>${escapeHtml(formatTakaCell(finalPrice))}</span></div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+function printSellInvoiceDocument(sale: SaleRecord): void {
+  const html = buildSellInvoiceDocumentHtml(sale);
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    document.body.removeChild(iframe);
+    return;
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    }, 1000);
+  }, 150);
+}
+
+function downloadSellInvoiceDocument(sale: SaleRecord): void {
+  const html = buildSellInvoiceDocumentHtml(sale);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${sale.invoiceNumber}.html`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+function downloadExcelTable(
+  filenameBase: string,
+  sheetName: string,
+  headers: string[],
+  rows: string[][]
+): void {
+  const headerCells = headers
+    .map(
+      (h) =>
+        `<th style="background:#1b3b6f;color:#ffffff;font-weight:700;border:1px solid #cbd5e1;padding:8px 10px;text-align:left;">${escapeHtml(
+          h
+        )}</th>`
+    )
+    .join('');
+
+  const bodyRows = rows
+    .map(
+      (row) =>
+        `<tr>${row
+          .map(
+            (cell) =>
+              `<td style="border:1px solid #cbd5e1;padding:7px 10px;mso-number-format:'\\@';">${escapeHtml(
+                cell
+              )}</td>`
+          )
+          .join('')}</tr>`
+    )
+    .join('');
+
+  const html = `\uFEFF<!doctype html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+  <meta charset="UTF-8" />
+  <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${escapeHtml(
+    sheetName
+  )}</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+</head>
+<body>
+  <table border="1" style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">
+    <thead><tr>${headerCells}</tr></thead>
+    <tbody>${bodyRows}</tbody>
+  </table>
+</body>
+</html>`;
+
+  const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${filenameBase}_${getTodayDateString()}.xls`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 function loadDealers(): Dealer[] {
   try {
     const raw = localStorage.getItem(DEALERS_STORAGE_KEY);
@@ -861,6 +1339,12 @@ export default function App() {
   const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>(loadStaffAccounts);
   const [products, setProducts] = useState<Product[]>(loadProducts);
   const [dealers, setDealers] = useState<Dealer[]>(loadDealers);
+  const [sizes, setSizes] = useState<string[]>(() => loadStringList(SIZES_STORAGE_KEY));
+  const [colors, setColors] = useState<string[]>(() => loadStringList(COLORS_STORAGE_KEY));
+  const [clients, setClients] = useState<Client[]>(loadClients);
+  const [sales, setSales] = useState<SaleRecord[]>(loadSales);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(loadExpenses);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toBePurchasedItems, setToBePurchasedItems] = useState<ToBePurchasedItem[]>(
     loadToBePurchased
   );
@@ -882,11 +1366,134 @@ export default function App() {
   // Navigation state
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activePage, setActivePage] = useState<
-    'home' | 'analytics' | 'products' | 'purchase' | 'staff' | 'settings'
+    'home' | 'analytics' | 'products' | 'purchase' | 'sell' | 'stock' | 'expenses' | 'staff' | 'settings'
   >('home');
   const [activePurchaseTab, setActivePurchaseTab] = useState<
-    'purchase-form' | 'dealer' | 'invoices' | null
+    'purchase-form' | 'dealer' | 'invoices' | 'size' | 'color' | null
   >(null);
+
+  // Purchase — Size & Color management state
+  const [sizeAction, setSizeAction] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const [newSizeInput, setNewSizeInput] = useState('');
+  const [editingSizeIndex, setEditingSizeIndex] = useState<number | null>(null);
+  const [editingSizeValue, setEditingSizeValue] = useState('');
+  const [sizeError, setSizeError] = useState('');
+  const [sizeMessage, setSizeMessage] = useState('');
+
+  const [colorAction, setColorAction] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const [newColorInput, setNewColorInput] = useState('');
+  const [editingColorIndex, setEditingColorIndex] = useState<number | null>(null);
+  const [editingColorValue, setEditingColorValue] = useState('');
+  const [colorError, setColorError] = useState('');
+  const [colorMessage, setColorMessage] = useState('');
+
+  // Purchase Form inline quick-add Size/Color inputs per entry
+  const [quickSizeInputs, setQuickSizeInputs] = useState<Record<string, string>>({});
+  const [quickColorInputs, setQuickColorInputs] = useState<Record<string, string>>({});
+
+  // Sell page state
+  const [activeSellTab, setActiveSellTab] = useState<
+    'sell-product' | 'sell-invoices' | 'clients' | null
+  >(null);
+  const [sellInvoicesAction, setSellInvoicesAction] = useState<'delete' | null>(null);
+  const [congratsSellInvoice, setCongratsSellInvoice] = useState<SaleRecord | null>(null);
+  const [activeSellInvoicePopup, setActiveSellInvoicePopup] = useState<SaleRecord | null>(null);
+
+  // Clients tab management state
+  const [clientAction, setClientAction] = useState<'add' | 'edit' | 'delete' | null>(null);
+  const [newClientName, setNewClientName] = useState('');
+  const [newClientPhone, setNewClientPhone] = useState('');
+  const [newClientEmail, setNewClientEmail] = useState('');
+  const [newClientExtraFields, setNewClientExtraFields] = useState<CustomField[]>([]);
+  const [clientTabError, setClientTabError] = useState('');
+  const [clientTabMessage, setClientTabMessage] = useState('');
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
+  const [editClientName, setEditClientName] = useState('');
+  const [editClientPhone, setEditClientPhone] = useState('');
+  const [editClientEmail, setEditClientEmail] = useState('');
+  const [editClientExtraFields, setEditClientExtraFields] = useState<CustomField[]>([]);
+  const [editClientError, setEditClientError] = useState('');
+
+  const [sellProductSearchInput, setSellProductSearchInput] = useState('');
+  const [sellProductSearchQuery, setSellProductSearchQuery] = useState('');
+
+  // Sell Product Form — Client Information state
+  const [sellClientSearch, setSellClientSearch] = useState('');
+  const [sellClientId, setSellClientId] = useState('');
+  const [sellClientName, setSellClientName] = useState('');
+  const [sellClientPhone, setSellClientPhone] = useState('');
+  const [sellClientEmail, setSellClientEmail] = useState('');
+  const [sellClientExtraFields, setSellClientExtraFields] = useState<CustomField[]>([]);
+  const [sellClientError, setSellClientError] = useState('');
+
+  // Sell Product Form — Product Information state
+  const [sellDbProductSearch, setSellDbProductSearch] = useState('');
+  const [sellProductId, setSellProductId] = useState('');
+  const [sellProductName, setSellProductName] = useState('');
+  const [sellProductSize, setSellProductSize] = useState('');
+  const [sellProductColor, setSellProductColor] = useState('');
+  const [sellSellingPrice, setSellSellingPrice] = useState('');
+  const [sellProductQuantity, setSellProductQuantity] = useState('');
+  const [sellDate, setSellDate] = useState<string>(getTodayDateString);
+  const [sellDiscount, setSellDiscount] = useState('');
+  const [sellDiscountMode, setSellDiscountMode] = useState<'taka' | 'percent'>('taka');
+  const [sellProductExtraFields, setSellProductExtraFields] = useState<CustomField[]>([]);
+  const [sellFormError, setSellFormError] = useState('');
+  const [sellFormMessage, setSellFormMessage] = useState('');
+
+  // Analytics page controls
+  const [analyticsRange, setAnalyticsRange] = useState<
+    'all' | '7d' | '30d' | 'date' | 'month' | 'year'
+  >('all');
+  const [analyticsSpecificDate, setAnalyticsSpecificDate] = useState<string>(getTodayDateString);
+  const [analyticsSpecificMonth, setAnalyticsSpecificMonth] = useState<string>(() =>
+    getTodayDateString().slice(0, 7)
+  );
+  const [analyticsSpecificYear, setAnalyticsSpecificYear] = useState<string>(() =>
+    getTodayDateString().slice(0, 4)
+  );
+  const [analyticsMetric, setAnalyticsMetric] = useState<'amount' | 'quantity'>('amount');
+  const [selectedAnalyticsDate, setSelectedAnalyticsDate] = useState<string | null>(null);
+  const [homeAnalyticsPopupOpen, setHomeAnalyticsPopupOpen] = useState(false);
+
+  // Stock page state
+  const [activeStockTab, setActiveStockTab] = useState<
+    'in-stock' | 'stock-out' | 'current-stock' | null
+  >(null);
+  const [stockSearchInput, setStockSearchInput] = useState('');
+  const [stockSearchQuery, setStockSearchQuery] = useState('');
+  const [activeStockPopup, setActiveStockPopup] = useState<{
+    mode: 'in-stock' | 'stock-out' | 'current-stock';
+    item: StockSummaryItem;
+  } | null>(null);
+
+  // Expenses page state
+  const [activeExpensesTab, setActiveExpensesTab] = useState<
+    'electricity-bill' | 'staff-salary' | 'others' | 'total-expense' | null
+  >(null);
+  const [electricityMonth, setElectricityMonth] = useState<string>(() =>
+    getTodayDateString().slice(0, 7)
+  );
+  const [electricityAmount, setElectricityAmount] = useState('');
+  const [electricityError, setElectricityError] = useState('');
+  const [electricityMessage, setElectricityMessage] = useState('');
+
+  const [salaryStaffName, setSalaryStaffName] = useState('');
+  const [salaryAmount, setSalaryAmount] = useState('');
+  const [salaryError, setSalaryError] = useState('');
+  const [salaryMessage, setSalaryMessage] = useState('');
+
+  const [otherExpenseField, setOtherExpenseField] = useState('');
+  const [otherExpenseAmount, setOtherExpenseAmount] = useState('');
+  const [otherExpenseError, setOtherExpenseError] = useState('');
+  const [otherExpenseMessage, setOtherExpenseMessage] = useState('');
+
+  const [totalExpenseAction, setTotalExpenseAction] = useState<'edit' | 'delete' | null>(null);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
+  const [editExpenseDate, setEditExpenseDate] = useState('');
+  const [editExpenseDetailLabel, setEditExpenseDetailLabel] = useState('');
+  const [editExpenseAmount, setEditExpenseAmount] = useState('');
+  const [editExpenseError, setEditExpenseError] = useState('');
   const [dealerAction, setDealerAction] = useState<'add' | 'edit' | 'delete' | null>(null);
   const [dealerName, setDealerName] = useState('');
   const [dealerPhone, setDealerPhone] = useState('');
@@ -998,19 +1605,61 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
+  const requestConfirmation = (
+    title: string,
+    message: string,
+    onConfirm: () => void,
+    options?: { confirmLabel?: string; variant?: 'primary' | 'danger' }
+  ) => {
+    setConfirmDialog({
+      title,
+      message,
+      confirmLabel: options?.confirmLabel ?? 'Confirm',
+      variant: options?.variant ?? 'primary',
+      onConfirm,
+    });
+  };
+
   useEffect(() => {
     if (
+      !confirmDialog &&
       !editingDealerId &&
+      !editingClientId &&
       !editingProductId &&
       !editingTbpId &&
       !congratsInvoice &&
       !activeInvoicePopup &&
+      !congratsSellInvoice &&
+      !activeSellInvoicePopup &&
+      !activeStockPopup &&
+      !editingExpenseId &&
+      !homeAnalyticsPopupOpen &&
       !mobileNavOpen
     ) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (confirmDialog) {
+          setConfirmDialog(null);
+          return;
+        }
+        if (editingExpenseId) {
+          setEditingExpenseId(null);
+          setEditExpenseError('');
+        }
+        if (homeAnalyticsPopupOpen) {
+          setHomeAnalyticsPopupOpen(false);
+        }
+        if (activeStockPopup) {
+          setActiveStockPopup(null);
+        }
+        if (activeSellInvoicePopup) {
+          setActiveSellInvoicePopup(null);
+        }
+        if (congratsSellInvoice) {
+          setCongratsSellInvoice(null);
+        }
         if (activeInvoicePopup) {
           setActiveInvoicePopup(null);
         }
@@ -1020,6 +1669,10 @@ export default function App() {
         if (editingDealerId) {
           setEditingDealerId(null);
           setEditDealerError('');
+        }
+        if (editingClientId) {
+          setEditingClientId(null);
+          setEditClientError('');
         }
         if (editingProductId) {
           setEditingProductId(null);
@@ -1037,11 +1690,18 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    confirmDialog,
     editingDealerId,
+    editingClientId,
     editingProductId,
     editingTbpId,
     congratsInvoice,
     activeInvoicePopup,
+    congratsSellInvoice,
+    activeSellInvoicePopup,
+    activeStockPopup,
+    editingExpenseId,
+    homeAnalyticsPopupOpen,
     mobileNavOpen,
   ]);
 
@@ -1138,6 +1798,7 @@ export default function App() {
   const handleGoHome = () => {
     setActivePage('home');
     setActivePurchaseTab(null);
+    setActiveSellTab(null);
     setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
@@ -1150,6 +1811,7 @@ export default function App() {
     setActivePage('analytics');
     setActiveProductsTab(null);
     setActivePurchaseTab(null);
+    setActiveSellTab(null);
     setDealerAction(null);
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
@@ -1162,6 +1824,7 @@ export default function App() {
     setToBePurchasedAction(null);
     setToBePurchasedListAction(null);
     setActivePurchaseTab(null);
+    setActiveSellTab(null);
     setDealerAction(null);
     setEditingDealerId(null);
     setEditingProductId(null);
@@ -1172,6 +1835,263 @@ export default function App() {
     setTbpMessage('');
     setActiveSettingsTab(null);
     setActiveStaffTab(null);
+  };
+
+  const handleOpenSell = () => {
+    setActivePage('sell');
+    setActiveSellTab('sell-product');
+    setActiveStockTab(null);
+    setActiveStockPopup(null);
+    setSellProductSearchInput('');
+    setSellProductSearchQuery('');
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+    setActiveProductsTab(null);
+    setActivePurchaseTab(null);
+    setDealerAction(null);
+    setEditingDealerId(null);
+    setEditingProductId(null);
+    setEditingTbpId(null);
+    setActiveSettingsTab(null);
+    setActiveStaffTab(null);
+  };
+
+  const handleOpenStock = () => {
+    setActivePage('stock');
+    setActiveStockTab('in-stock');
+    setActiveExpensesTab(null);
+    setEditingExpenseId(null);
+    setStockSearchInput('');
+    setStockSearchQuery('');
+    setActiveStockPopup(null);
+    setActiveProductsTab(null);
+    setActivePurchaseTab(null);
+    setActiveSellTab(null);
+    setDealerAction(null);
+    setEditingDealerId(null);
+    setEditingClientId(null);
+    setEditingProductId(null);
+    setEditingTbpId(null);
+    setActiveSettingsTab(null);
+    setActiveStaffTab(null);
+  };
+
+  const handleOpenExpenses = () => {
+    setActivePage('expenses');
+    setActiveExpensesTab('electricity-bill');
+    setElectricityError('');
+    setElectricityMessage('');
+    setSalaryError('');
+    setSalaryMessage('');
+    setOtherExpenseError('');
+    setOtherExpenseMessage('');
+    setTotalExpenseAction(null);
+    setEditingExpenseId(null);
+    setEditExpenseError('');
+    setActiveProductsTab(null);
+    setActivePurchaseTab(null);
+    setActiveSellTab(null);
+    setActiveStockTab(null);
+    setActiveStockPopup(null);
+    setDealerAction(null);
+    setEditingDealerId(null);
+    setEditingClientId(null);
+    setEditingProductId(null);
+    setEditingTbpId(null);
+    setActiveSettingsTab(null);
+    setActiveStaffTab(null);
+  };
+
+  const handleAddElectricityBill = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanMonth = electricityMonth.trim();
+    const cleanAmount = electricityAmount.trim();
+    if (!cleanMonth || !cleanAmount) {
+      setElectricityError('Month and Electric Bill are required.');
+      setElectricityMessage('');
+      return;
+    }
+    if (!isValidDecimalOrHyphen(cleanAmount)) {
+      setElectricityError('Electric Bill must contain numbers only (or "-" if none).');
+      setElectricityMessage('');
+      return;
+    }
+    const newExpense: ExpenseRecord = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      category: 'electricity-bill',
+      date: getTodayDateString(),
+      detailLabel: cleanMonth,
+      amount: cleanAmount,
+      createdAt: new Date().toISOString(),
+    };
+    requestConfirmation(
+      'Confirm Add Electricity Bill',
+      `Are you sure you want to save Electricity Bill for ${cleanMonth} (${formatTakaCell(
+        cleanAmount
+      )})?`,
+      () => {
+        const next = [...expenses, newExpense];
+        setExpenses(next);
+        localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
+        setElectricityMonth(getTodayDateString().slice(0, 7));
+        setElectricityAmount('');
+        setElectricityError('');
+        setElectricityMessage('Electricity bill saved to Total Expense.');
+      },
+      { confirmLabel: 'Save Expense' }
+    );
+  };
+
+  const handleAddStaffSalary = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanStaff = salaryStaffName.trim();
+    const cleanAmount = salaryAmount.trim();
+    if (!cleanStaff || !cleanAmount) {
+      setSalaryError('Staff Name and Staff Salary are required.');
+      setSalaryMessage('');
+      return;
+    }
+    if (!isValidDecimalOrHyphen(cleanAmount)) {
+      setSalaryError('Staff Salary must contain numbers only (or "-" if none).');
+      setSalaryMessage('');
+      return;
+    }
+    const newExpense: ExpenseRecord = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      category: 'staff-salary',
+      date: getTodayDateString(),
+      detailLabel: cleanStaff,
+      amount: cleanAmount,
+      createdAt: new Date().toISOString(),
+    };
+    requestConfirmation(
+      'Confirm Add Staff Salary',
+      `Are you sure you want to save Staff Salary for "${cleanStaff}" (${formatTakaCell(
+        cleanAmount
+      )})?`,
+      () => {
+        const next = [...expenses, newExpense];
+        setExpenses(next);
+        localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
+        setSalaryStaffName('');
+        setSalaryAmount('');
+        setSalaryError('');
+        setSalaryMessage('Staff salary saved to Total Expense.');
+      },
+      { confirmLabel: 'Save Expense' }
+    );
+  };
+
+  const handleAddOtherExpense = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanField = otherExpenseField.trim();
+    const cleanAmount = otherExpenseAmount.trim();
+    if (!cleanField || !cleanAmount) {
+      setOtherExpenseError('Expense Field and Amount are required.');
+      setOtherExpenseMessage('');
+      return;
+    }
+    if (!isValidDecimalOrHyphen(cleanAmount)) {
+      setOtherExpenseError('Amount must contain numbers only (or "-" if none).');
+      setOtherExpenseMessage('');
+      return;
+    }
+    const newExpense: ExpenseRecord = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      category: 'others',
+      date: getTodayDateString(),
+      detailLabel: cleanField,
+      amount: cleanAmount,
+      createdAt: new Date().toISOString(),
+    };
+    requestConfirmation(
+      'Confirm Add Expense',
+      `Are you sure you want to save expense "${cleanField}" (${formatTakaCell(cleanAmount)})?`,
+      () => {
+        const next = [...expenses, newExpense];
+        setExpenses(next);
+        localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
+        setOtherExpenseField('');
+        setOtherExpenseAmount('');
+        setOtherExpenseError('');
+        setOtherExpenseMessage('Expense saved to Total Expense.');
+      },
+      { confirmLabel: 'Save Expense' }
+    );
+  };
+
+  const handleStartEditExpense = (expense: ExpenseRecord) => {
+    setEditingExpenseId(expense.id);
+    setEditExpenseDate(expense.date);
+    setEditExpenseDetailLabel(expense.detailLabel);
+    setEditExpenseAmount(expense.amount);
+    setEditExpenseError('');
+  };
+
+  const handleCancelEditExpense = () => {
+    setEditingExpenseId(null);
+    setEditExpenseDate('');
+    setEditExpenseDetailLabel('');
+    setEditExpenseAmount('');
+    setEditExpenseError('');
+  };
+
+  const handleSaveEditedExpense = (e: FormEvent, expenseId: string) => {
+    e.preventDefault();
+    const cleanDate = editExpenseDate.trim();
+    const cleanDetail = editExpenseDetailLabel.trim();
+    const cleanAmount = editExpenseAmount.trim();
+
+    if (!cleanDate || !cleanDetail || !cleanAmount) {
+      setEditExpenseError('Date, detail field, and amount are required.');
+      return;
+    }
+
+    if (!isValidDecimalOrHyphen(cleanAmount)) {
+      setEditExpenseError('Amount must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    requestConfirmation(
+      'Confirm Edit Expense',
+      `Are you sure you want to update this expense to ${formatTakaCell(cleanAmount)}?`,
+      () => {
+        const next = expenses.map((exp) =>
+          exp.id === expenseId
+            ? {
+                ...exp,
+                date: cleanDate,
+                detailLabel: cleanDetail,
+                amount: cleanAmount,
+              }
+            : exp
+        );
+        setExpenses(next);
+        localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
+        handleCancelEditExpense();
+      },
+      { confirmLabel: 'Save Changes' }
+    );
+  };
+
+  const handleDeleteExpense = (expenseId: string) => {
+    const target = expenses.find((exp) => exp.id === expenseId);
+    requestConfirmation(
+      'Confirm Delete Expense',
+      `Are you sure you want to delete "${
+        target ? getExpenseDisplayName(target) : 'this expense'
+      }"?`,
+      () => {
+        const next = expenses.filter((exp) => exp.id !== expenseId);
+        setExpenses(next);
+        localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(next));
+        if (editingExpenseId === expenseId) {
+          handleCancelEditExpense();
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
   };
 
   const handleOpenPurchase = () => {
@@ -1294,7 +2214,11 @@ export default function App() {
     setPurchaseFormMessage('');
   };
 
-  const upsertPurchaseDealer = (): { dealer: Dealer; isUpdate: boolean } | null => {
+  const validatePurchaseDealer = (): {
+    dealer: Dealer;
+    isUpdate: boolean;
+    nextDealers: Dealer[];
+  } | null => {
     const cleanName = purchaseDealerName.trim();
     const cleanPhone = purchaseDealerPhone.trim();
     const cleanCompany = purchaseDealerCompany.trim();
@@ -1345,15 +2269,11 @@ export default function App() {
         company: cleanCompany,
         extraFields: cleanedExtraFields,
       };
-      const next = dealers.map((d) => (d.id === existing.id ? updatedDealer : d));
-      setDealers(next);
-      localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
-      setPurchaseDealerName(cleanName);
-      setPurchaseDealerPhone(cleanPhone);
-      setPurchaseDealerCompany(cleanCompany);
-      setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
-      setPurchaseDealerError('');
-      return { dealer: updatedDealer, isUpdate: true };
+      return {
+        dealer: updatedDealer,
+        isUpdate: true,
+        nextDealers: dealers.map((d) => (d.id === existing.id ? updatedDealer : d)),
+      };
     }
 
     const newDealer: Dealer = {
@@ -1364,16 +2284,285 @@ export default function App() {
       extraFields: cleanedExtraFields,
       createdAt: new Date().toISOString(),
     };
-    const next = [...dealers, newDealer];
-    setDealers(next);
-    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
-    setPurchaseDealerId(newDealer.id);
-    setPurchaseDealerName(cleanName);
-    setPurchaseDealerPhone(cleanPhone);
-    setPurchaseDealerCompany(cleanCompany);
-    setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
-    setPurchaseDealerError('');
-    return { dealer: newDealer, isUpdate: false };
+    return {
+      dealer: newDealer,
+      isUpdate: false,
+      nextDealers: [...dealers, newDealer],
+    };
+  };
+
+  // Purchase — Size & Color tab handlers + Purchase Form multi-select / quick-add helpers
+  const handleOpenSizeTab = () => {
+    setActivePurchaseTab('size');
+    setSizeAction(null);
+    setNewSizeInput('');
+    setEditingSizeIndex(null);
+    setEditingSizeValue('');
+    setSizeError('');
+    setSizeMessage('');
+    setDealerAction(null);
+    setEditingDealerId(null);
+  };
+
+  const handleOpenColorTab = () => {
+    setActivePurchaseTab('color');
+    setColorAction(null);
+    setNewColorInput('');
+    setEditingColorIndex(null);
+    setEditingColorValue('');
+    setColorError('');
+    setColorMessage('');
+    setDealerAction(null);
+    setEditingDealerId(null);
+  };
+
+  const handleAddSize = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = newSizeInput.trim();
+    if (!clean) {
+      setSizeError('Please enter a size.');
+      setSizeMessage('');
+      return;
+    }
+    if (sizes.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      setSizeError('This size already exists.');
+      setSizeMessage('');
+      return;
+    }
+    requestConfirmation(
+      'Confirm Add Size',
+      `Are you sure you want to add size "${clean}"?`,
+      () => {
+        const next = [...sizes, clean];
+        setSizes(next);
+        localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(next));
+        setNewSizeInput('');
+        setSizeError('');
+        setSizeMessage(`Size "${clean}" added.`);
+      },
+      { confirmLabel: 'Add Size' }
+    );
+  };
+
+  const handleSaveEditSize = (e: FormEvent, index: number) => {
+    e.preventDefault();
+    const clean = editingSizeValue.trim();
+    if (!clean) {
+      setSizeError('Please enter a size.');
+      setSizeMessage('');
+      return;
+    }
+    if (sizes.some((s, i) => i !== index && s.toLowerCase() === clean.toLowerCase())) {
+      setSizeError('This size already exists.');
+      setSizeMessage('');
+      return;
+    }
+    const previous = sizes[index];
+    requestConfirmation(
+      'Confirm Edit Size',
+      `Are you sure you want to update size "${previous}" to "${clean}"?`,
+      () => {
+        const next = sizes.map((s, i) => (i === index ? clean : s));
+        setSizes(next);
+        localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(next));
+        setEditingSizeIndex(null);
+        setEditingSizeValue('');
+        setSizeError('');
+        setSizeMessage(`Size updated to "${clean}".`);
+      },
+      { confirmLabel: 'Save Changes' }
+    );
+  };
+
+  const handleDeleteSize = (index: number) => {
+    const target = sizes[index];
+    requestConfirmation(
+      'Confirm Delete Size',
+      `Are you sure you want to delete size "${target}"?`,
+      () => {
+        const next = sizes.filter((_, i) => i !== index);
+        setSizes(next);
+        localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(next));
+        if (editingSizeIndex === index) {
+          setEditingSizeIndex(null);
+          setEditingSizeValue('');
+        }
+        setSizeError('');
+        setSizeMessage(`Size "${target}" deleted.`);
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
+  };
+
+  const handleAddColor = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = newColorInput.trim();
+    if (!clean) {
+      setColorError('Please enter a color.');
+      setColorMessage('');
+      return;
+    }
+    if (colors.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      setColorError('This color already exists.');
+      setColorMessage('');
+      return;
+    }
+    requestConfirmation(
+      'Confirm Add Color',
+      `Are you sure you want to add color "${clean}"?`,
+      () => {
+        const next = [...colors, clean];
+        setColors(next);
+        localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(next));
+        setNewColorInput('');
+        setColorError('');
+        setColorMessage(`Color "${clean}" added.`);
+      },
+      { confirmLabel: 'Add Color' }
+    );
+  };
+
+  const handleSaveEditColor = (e: FormEvent, index: number) => {
+    e.preventDefault();
+    const clean = editingColorValue.trim();
+    if (!clean) {
+      setColorError('Please enter a color.');
+      setColorMessage('');
+      return;
+    }
+    if (colors.some((c, i) => i !== index && c.toLowerCase() === clean.toLowerCase())) {
+      setColorError('This color already exists.');
+      setColorMessage('');
+      return;
+    }
+    const previous = colors[index];
+    requestConfirmation(
+      'Confirm Edit Color',
+      `Are you sure you want to update color "${previous}" to "${clean}"?`,
+      () => {
+        const next = colors.map((c, i) => (i === index ? clean : c));
+        setColors(next);
+        localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(next));
+        setEditingColorIndex(null);
+        setEditingColorValue('');
+        setColorError('');
+        setColorMessage(`Color updated to "${clean}".`);
+      },
+      { confirmLabel: 'Save Changes' }
+    );
+  };
+
+  const handleDeleteColor = (index: number) => {
+    const target = colors[index];
+    requestConfirmation(
+      'Confirm Delete Color',
+      `Are you sure you want to delete color "${target}"?`,
+      () => {
+        const next = colors.filter((_, i) => i !== index);
+        setColors(next);
+        localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(next));
+        if (editingColorIndex === index) {
+          setEditingColorIndex(null);
+          setEditingColorValue('');
+        }
+        setColorError('');
+        setColorMessage(`Color "${target}" deleted.`);
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
+  };
+
+  const handleAddEntryToken = (entryId: string, field: 'size' | 'color', token: string) => {
+    const clean = token.trim();
+    if (!clean) return;
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.entryId !== entryId) return entry;
+        if (clean === '-') {
+          return { ...entry, [field]: '-', error: '', message: '' };
+        }
+        const currentTokens = parseMultiTokens(entry[field]).filter((t) => t !== '-');
+        if (currentTokens.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+          return entry;
+        }
+        return {
+          ...entry,
+          [field]: joinMultiTokens([...currentTokens, clean]),
+          error: '',
+          message: '',
+        };
+      })
+    );
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleRemoveEntryToken = (entryId: string, field: 'size' | 'color', token: string) => {
+    setPurchaseProductEntries((prev) =>
+      prev.map((entry) => {
+        if (entry.entryId !== entryId) return entry;
+        const nextTokens = parseMultiTokens(entry[field]).filter(
+          (t) => t.toLowerCase() !== token.toLowerCase()
+        );
+        return { ...entry, [field]: joinMultiTokens(nextTokens), error: '', message: '' };
+      })
+    );
+    setPurchaseFormError('');
+    setPurchaseFormMessage('');
+  };
+
+  const handleQuickAddSizeFromPurchase = (entryId: string) => {
+    const clean = (quickSizeInputs[entryId] ?? '').trim();
+    if (!clean) return;
+    const existsInMaster = sizes.some((s) => s.toLowerCase() === clean.toLowerCase());
+    const masterValue =
+      sizes.find((s) => s.toLowerCase() === clean.toLowerCase()) ?? clean;
+
+    if (existsInMaster) {
+      handleAddEntryToken(entryId, 'size', masterValue);
+      setQuickSizeInputs((prev) => ({ ...prev, [entryId]: '' }));
+      return;
+    }
+
+    requestConfirmation(
+      'Confirm Add New Size',
+      `Add new size "${clean}" to the Size chart and select it for this product?`,
+      () => {
+        const nextSizes = [...sizes, clean];
+        setSizes(nextSizes);
+        localStorage.setItem(SIZES_STORAGE_KEY, JSON.stringify(nextSizes));
+        handleAddEntryToken(entryId, 'size', clean);
+        setQuickSizeInputs((prev) => ({ ...prev, [entryId]: '' }));
+      },
+      { confirmLabel: 'Add Size' }
+    );
+  };
+
+  const handleQuickAddColorFromPurchase = (entryId: string) => {
+    const clean = (quickColorInputs[entryId] ?? '').trim();
+    if (!clean) return;
+    const existsInMaster = colors.some((c) => c.toLowerCase() === clean.toLowerCase());
+    const masterValue =
+      colors.find((c) => c.toLowerCase() === clean.toLowerCase()) ?? clean;
+
+    if (existsInMaster) {
+      handleAddEntryToken(entryId, 'color', masterValue);
+      setQuickColorInputs((prev) => ({ ...prev, [entryId]: '' }));
+      return;
+    }
+
+    requestConfirmation(
+      'Confirm Add New Color',
+      `Add new color "${clean}" to the Color chart and select it for this product?`,
+      () => {
+        const nextColors = [...colors, clean];
+        setColors(nextColors);
+        localStorage.setItem(COLORS_STORAGE_KEY, JSON.stringify(nextColors));
+        handleAddEntryToken(entryId, 'color', clean);
+        setQuickColorInputs((prev) => ({ ...prev, [entryId]: '' }));
+      },
+      { confirmLabel: 'Add Color' }
+    );
   };
 
   // Purchase Form — Section 2 (Multiple Products) handlers
@@ -1423,6 +2612,32 @@ export default function App() {
 
     const found = products.find((p) => p.id === selectedId);
     if (!found) return;
+
+    const duplicateIndex = purchaseProductEntries.findIndex(
+      (entry) =>
+        entry.entryId !== entryId &&
+        isSamePurchaseProductEntry(entry, {
+          productId: found.id,
+          productName: found.productName,
+          size: found.size,
+          color: found.color,
+        })
+    );
+    if (duplicateIndex !== -1) {
+      setPurchaseProductEntries((prev) =>
+        prev.map((entry) =>
+          entry.entryId === entryId
+            ? {
+              ...entry,
+              error: `This product is already added as Product ${duplicateIndex + 1} in this Purchase Form. Update its quantity instead.`,
+              message: '',
+            }
+            : entry
+        )
+      );
+      return;
+    }
+
     const derived = computePricingFromSellingPrice(
       found.price,
       found.sellingPrice,
@@ -1479,6 +2694,32 @@ export default function App() {
 
     const found = toBePurchasedItems.find((item) => item.id === selectedId);
     if (!found) return;
+
+    const duplicateIndex = purchaseProductEntries.findIndex(
+      (entry) =>
+        entry.entryId !== entryId &&
+        isSamePurchaseProductEntry(entry, {
+          requiredProductId: found.id,
+          productName: found.productName,
+          size: found.size,
+          color: found.color,
+        })
+    );
+    if (duplicateIndex !== -1) {
+      setPurchaseProductEntries((prev) =>
+        prev.map((entry) =>
+          entry.entryId === entryId
+            ? {
+              ...entry,
+              error: `This product is already added as Product ${duplicateIndex + 1} in this Purchase Form. Update its quantity instead.`,
+              message: '',
+            }
+            : entry
+        )
+      );
+      return;
+    }
+
     setPurchaseProductEntries((prev) =>
       prev.map((entry) =>
         entry.entryId === entryId
@@ -1856,6 +3097,25 @@ export default function App() {
     setPurchaseFormMessage('');
     const entry = purchaseProductEntries.find((e) => e.entryId === entryId);
     if (!entry) return;
+
+    const duplicateIndex = purchaseProductEntries.findIndex(
+      (other) => other.entryId !== entryId && isSamePurchaseProductEntry(other, entry)
+    );
+    if (duplicateIndex !== -1) {
+      setPurchaseProductEntries((prev) =>
+        prev.map((e) =>
+          e.entryId === entryId
+            ? {
+              ...e,
+              error: `Duplicate product: this product is already listed as Product ${duplicateIndex + 1} in this Purchase Form. Update its quantity instead.`,
+              message: '',
+            }
+            : e
+        )
+      );
+      return;
+    }
+
     const currentDealer = purchaseDealerId
       ? dealers.find((d) => d.id === purchaseDealerId)
       : undefined;
@@ -1888,40 +3148,47 @@ export default function App() {
     }
 
     const saved = result.product;
-    const nextProducts = [...products, saved];
-    setProducts(nextProducts);
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextProducts));
+    requestConfirmation(
+      entry.productId ? 'Confirm Update Product' : 'Confirm Save Product',
+      `Are you sure you want to save "${saved.productName}" to All Products?`,
+      () => {
+        const nextProducts = [...products, saved];
+        setProducts(nextProducts);
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextProducts));
 
-    if (entry.requiredProductId) {
-      const nextTbp = toBePurchasedItems.map((item) =>
-        item.id === entry.requiredProductId ? { ...item, status: 'purchased' as const } : item
-      );
-      setToBePurchasedItems(nextTbp);
-      localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(nextTbp));
-    }
+        if (entry.requiredProductId) {
+          const nextTbp = toBePurchasedItems.map((item) =>
+            item.id === entry.requiredProductId ? { ...item, status: 'purchased' as const } : item
+          );
+          setToBePurchasedItems(nextTbp);
+          localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(nextTbp));
+        }
 
-    const derived = computePricingFromSellingPrice(saved.price, saved.sellingPrice);
-    setPurchaseProductEntries((prev) =>
-      prev.map((e) =>
-        e.entryId === entryId
-          ? {
-            ...e,
-            productId: saved.id,
-            productName: saved.productName,
-            size: saved.size,
-            color: saved.color,
-            price: saved.price,
-            purchaseQuantity: saved.purchaseQuantity,
-            sellingPrice: saved.sellingPrice,
-            sellingPricePercent: derived.sellingPricePercent,
-            profitAmount: derived.profitAmount,
-            profitPercent: derived.profitPercent,
-            extraFields: saved.extraFields.map((f) => ({ ...f })),
-            error: '',
-            message: 'Product added as a new purchase in All Products.',
-          }
-          : e
-      )
+        const derived = computePricingFromSellingPrice(saved.price, saved.sellingPrice);
+        setPurchaseProductEntries((prev) =>
+          prev.map((e) =>
+            e.entryId === entryId
+              ? {
+                ...e,
+                productId: saved.id,
+                productName: saved.productName,
+                size: saved.size,
+                color: saved.color,
+                price: saved.price,
+                purchaseQuantity: saved.purchaseQuantity,
+                sellingPrice: saved.sellingPrice,
+                sellingPricePercent: derived.sellingPricePercent,
+                profitAmount: derived.profitAmount,
+                profitPercent: derived.profitPercent,
+                extraFields: saved.extraFields.map((f) => ({ ...f })),
+                error: '',
+                message: 'Product added as a new purchase in All Products.',
+              }
+              : e
+          )
+        );
+      },
+      { confirmLabel: entry.productId ? 'Update Product' : 'Save Product' }
     );
   };
 
@@ -1971,7 +3238,7 @@ export default function App() {
     setPurchaseDateError('');
     setPurchaseDiscountError('');
 
-    const dealerResult = upsertPurchaseDealer();
+    const dealerResult = validatePurchaseDealer();
     if (!dealerResult) {
       setPurchaseFormError(
         'Cannot save purchase: please check Section 1 (Dealer Information) for errors or duplicate details.'
@@ -1997,7 +3264,19 @@ export default function App() {
     let workingProducts = [...products];
     let hasEntryError = false;
     const purchasedRequiredIds = new Set<string>();
-    const updatedEntries = purchaseProductEntries.map((entry) => {
+    const updatedEntries = purchaseProductEntries.map((entry, idx) => {
+      const earlierDuplicateIndex = purchaseProductEntries.findIndex(
+        (other, otherIdx) => otherIdx < idx && isSamePurchaseProductEntry(other, entry)
+      );
+      if (earlierDuplicateIndex !== -1) {
+        hasEntryError = true;
+        return {
+          ...entry,
+          error: `Duplicate product: already added as Product ${earlierDuplicateIndex + 1} in this Purchase Form. Please remove this duplicate or increase the quantity on Product ${earlierDuplicateIndex + 1}.`,
+          message: '',
+        };
+      }
+
       const result = validateAndBuildProduct(entry, workingProducts, {
         linkedDealer: {
           id: dealerResult.dealer.id,
@@ -2031,81 +3310,109 @@ export default function App() {
       return;
     }
 
-    setProducts(workingProducts);
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(workingProducts));
-
-    if (purchasedRequiredIds.size > 0) {
-      const nextTbp = toBePurchasedItems.map((item) =>
-        purchasedRequiredIds.has(item.id) ? { ...item, status: 'purchased' as const } : item
-      );
-      setToBePurchasedItems(nextTbp);
-      localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(nextTbp));
-    }
-
-    // Automatically create & save Purchase Invoice (excluding selling price & profit details)
-    const invoiceItems: InvoiceProductItem[] = purchaseProductEntries.map((entry) => ({
-      productName: entry.productName.trim(),
-      size: entry.size.trim(),
-      color: entry.color.trim(),
-      purchasePrice: entry.price.trim(),
-      purchaseQuantity: entry.purchaseQuantity.trim(),
-      totalCost: computeTotalCost(entry.price, entry.purchaseQuantity),
-      extraFields: entry.extraFields
-        .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
-        .filter((f) => f.name !== '' || f.value !== ''),
-    }));
-
-    const nextInvoiceNumber = `INV-${String(invoices.length + 1).padStart(4, '0')}`;
-    const newInvoice: PurchaseInvoice = {
-      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-      invoiceNumber: nextInvoiceNumber,
-      date: purchaseDate.trim(),
-      dateExtraFields: purchaseDateExtraFields
-        .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
-        .filter((f) => f.name !== '' || f.value !== ''),
-      dealer: {
-        dealerName: dealerResult.dealer.dealerName,
-        phoneNumber: dealerResult.dealer.phoneNumber,
-        company: dealerResult.dealer.company,
-        extraFields: dealerResult.dealer.extraFields.map((f) => ({ ...f })),
-      },
-      items: invoiceItems,
-      totalPrice: formattedPurchaseTotalBeforeDiscount,
-      discountPercent: cleanDiscount,
-      discountPerUnit: computedDiscountPerUnit,
-      priceAfterDiscount: computedPriceAfterDiscount,
-      createdAt: new Date().toISOString(),
-    };
-
-    const nextInvoices = [newInvoice, ...invoices];
-    setInvoices(nextInvoices);
-    localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(nextInvoices));
-
     const count = purchaseProductEntries.length;
-    setPurchaseProductEntries([createEmptyPurchaseProductEntry()]);
-    setPurchasePricingExtraFields([]);
-    setPurchaseDate(getTodayDateString());
-    setPurchaseDateExtraFields([]);
-    setPurchaseDiscount('');
-    setPurchaseDateError('');
-    setPurchaseDiscountError('');
-    setPurchaseFormError('');
-    setPurchaseFormMessage(
-      `Purchase saved! ${count} new ${count === 1 ? 'purchase' : 'purchases'} added to All Products.`
+    requestConfirmation(
+      'Confirm Purchase',
+      `Are you sure you want to complete this purchase of ${count} ${
+        count === 1 ? 'product' : 'products'
+      } from "${dealerResult.dealer.dealerName}"?`,
+      () => {
+        setDealers(dealerResult.nextDealers);
+        localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(dealerResult.nextDealers));
+        setPurchaseDealerId(dealerResult.dealer.id);
+        setPurchaseDealerName(dealerResult.dealer.dealerName);
+        setPurchaseDealerPhone(dealerResult.dealer.phoneNumber);
+        setPurchaseDealerCompany(dealerResult.dealer.company);
+        setPurchaseDealerExtraFields(dealerResult.dealer.extraFields.map((f) => ({ ...f })));
+        setPurchaseDealerError('');
+
+        setProducts(workingProducts);
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(workingProducts));
+
+        if (purchasedRequiredIds.size > 0) {
+          const nextTbp = toBePurchasedItems.map((item) =>
+            purchasedRequiredIds.has(item.id) ? { ...item, status: 'purchased' as const } : item
+          );
+          setToBePurchasedItems(nextTbp);
+          localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(nextTbp));
+        }
+
+        // Automatically create & save Purchase Invoice (excluding selling price & profit details)
+        const invoiceItems: InvoiceProductItem[] = purchaseProductEntries.map((entry) => ({
+          productName: entry.productName.trim(),
+          size: entry.size.trim(),
+          color: entry.color.trim(),
+          purchasePrice: entry.price.trim(),
+          purchaseQuantity: entry.purchaseQuantity.trim(),
+          totalCost: computeTotalCost(entry.price, entry.purchaseQuantity),
+          extraFields: entry.extraFields
+            .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+            .filter((f) => f.name !== '' || f.value !== ''),
+        }));
+
+        const nextInvoiceNumber = `INV-${String(invoices.length + 1).padStart(4, '0')}`;
+        const newInvoice: PurchaseInvoice = {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          invoiceNumber: nextInvoiceNumber,
+          date: purchaseDate.trim(),
+          dateExtraFields: purchaseDateExtraFields
+            .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+            .filter((f) => f.name !== '' || f.value !== ''),
+          dealer: {
+            dealerName: dealerResult.dealer.dealerName,
+            phoneNumber: dealerResult.dealer.phoneNumber,
+            company: dealerResult.dealer.company,
+            extraFields: dealerResult.dealer.extraFields.map((f) => ({ ...f })),
+          },
+          items: invoiceItems,
+          totalPrice: formattedPurchaseTotalBeforeDiscount,
+          discountPercent: cleanDiscount,
+          discountPerUnit: computedDiscountPerUnit,
+          priceAfterDiscount: computedPriceAfterDiscount,
+          createdAt: new Date().toISOString(),
+        };
+
+        const nextInvoices = [newInvoice, ...invoices];
+        setInvoices(nextInvoices);
+        localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(nextInvoices));
+
+        setPurchaseProductEntries([createEmptyPurchaseProductEntry()]);
+        setQuickSizeInputs({});
+        setQuickColorInputs({});
+        setPurchasePricingExtraFields([]);
+        setPurchaseDate(getTodayDateString());
+        setPurchaseDateExtraFields([]);
+        setPurchaseDiscount('');
+        setPurchaseDateError('');
+        setPurchaseDiscountError('');
+        setPurchaseFormError('');
+        setPurchaseFormMessage(
+          `Purchase saved! ${count} new ${count === 1 ? 'purchase' : 'purchases'} added to All Products.`
+        );
+        setCongratsInvoice(newInvoice);
+      },
+      { confirmLabel: 'Complete Purchase' }
     );
-    setCongratsInvoice(newInvoice);
   };
 
   const handleDeleteInvoice = (invoiceId: string) => {
-    const next = invoices.filter((inv) => inv.id !== invoiceId);
-    setInvoices(next);
-    localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(next));
-    if (activeInvoicePopup?.id === invoiceId) {
-      setActiveInvoicePopup(null);
-    }
-    if (congratsInvoice?.id === invoiceId) {
-      setCongratsInvoice(null);
-    }
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    requestConfirmation(
+      'Confirm Delete Invoice',
+      `Are you sure you want to delete invoice ${target?.invoiceNumber ?? ''}?`,
+      () => {
+        const next = invoices.filter((inv) => inv.id !== invoiceId);
+        setInvoices(next);
+        localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(next));
+        if (activeInvoicePopup?.id === invoiceId) {
+          setActiveInvoicePopup(null);
+        }
+        if (congratsInvoice?.id === invoiceId) {
+          setCongratsInvoice(null);
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
   };
 
   const handleOpenDealerTab = () => {
@@ -2186,15 +3493,22 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
 
-    const next = [...dealers, newDealer];
-    setDealers(next);
-    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
-    setDealerName('');
-    setDealerPhone('');
-    setDealerCompany('');
-    setDealerExtraFields([]);
-    setDealerError('');
-    setDealerMessage('Dealer added.');
+    requestConfirmation(
+      'Confirm Add Dealer',
+      `Are you sure you want to add dealer "${cleanName}"?`,
+      () => {
+        const next = [...dealers, newDealer];
+        setDealers(next);
+        localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+        setDealerName('');
+        setDealerPhone('');
+        setDealerCompany('');
+        setDealerExtraFields([]);
+        setDealerError('');
+        setDealerMessage('Dealer added.');
+      },
+      { confirmLabel: 'Add Dealer' }
+    );
   };
 
   const handleStartEditDealer = (dealer: Dealer) => {
@@ -2268,38 +3582,53 @@ export default function App() {
       return;
     }
 
-    const next = dealers.map((d) =>
-      d.id === dealerId
-        ? {
-          ...d,
-          dealerName: cleanName,
-          phoneNumber: cleanPhone,
-          company: cleanCompany,
-          extraFields: cleanedExtraFields,
+    requestConfirmation(
+      'Confirm Edit Dealer',
+      `Are you sure you want to save changes to dealer "${cleanName}"?`,
+      () => {
+        const next = dealers.map((d) =>
+          d.id === dealerId
+            ? {
+              ...d,
+              dealerName: cleanName,
+              phoneNumber: cleanPhone,
+              company: cleanCompany,
+              extraFields: cleanedExtraFields,
+            }
+            : d
+        );
+        setDealers(next);
+        localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+        if (purchaseDealerId === dealerId) {
+          setPurchaseDealerName(cleanName);
+          setPurchaseDealerPhone(cleanPhone);
+          setPurchaseDealerCompany(cleanCompany);
+          setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
         }
-        : d
+        handleCancelEditDealer();
+      },
+      { confirmLabel: 'Save Changes' }
     );
-    setDealers(next);
-    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
-    if (purchaseDealerId === dealerId) {
-      setPurchaseDealerName(cleanName);
-      setPurchaseDealerPhone(cleanPhone);
-      setPurchaseDealerCompany(cleanCompany);
-      setPurchaseDealerExtraFields(cleanedExtraFields.map((f) => ({ ...f })));
-    }
-    handleCancelEditDealer();
   };
 
   const handleDeleteDealer = (dealerId: string) => {
-    const next = dealers.filter((d) => d.id !== dealerId);
-    setDealers(next);
-    localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
-    if (editingDealerId === dealerId) {
-      handleCancelEditDealer();
-    }
-    if (purchaseDealerId === dealerId) {
-      setPurchaseDealerId('');
-    }
+    const target = dealers.find((d) => d.id === dealerId);
+    requestConfirmation(
+      'Confirm Delete Dealer',
+      `Are you sure you want to delete dealer "${target?.dealerName ?? ''}"?`,
+      () => {
+        const next = dealers.filter((d) => d.id !== dealerId);
+        setDealers(next);
+        localStorage.setItem(DEALERS_STORAGE_KEY, JSON.stringify(next));
+        if (editingDealerId === dealerId) {
+          handleCancelEditDealer();
+        }
+        if (purchaseDealerId === dealerId) {
+          setPurchaseDealerId('');
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
   };
 
   // Compute dynamic Excel-sheet columns for Dealers table
@@ -2478,47 +3807,54 @@ export default function App() {
       return;
     }
 
-    const next = products.map((p) =>
-      p.id === productId
-        ? {
-          ...p,
-          productName: cleanName,
-          size: cleanSize,
-          color: cleanColor,
-          price: cleanPrice,
-          purchaseQuantity: cleanPurchaseQty,
-          totalCost: computedTotal,
-          discountPercent: cleanDiscount,
-          discountPerUnit: computedDiscPerUnit,
-          priceAfterDiscount: computedAfterDisc,
-          sellingPrice: cleanSellingPrice,
-          profit: computedProfit,
-          profitPercent: derivedPricing.profitPercent,
-          profitPerUnit: derivedPricing.profitPerUnitAmount,
-          date: cleanDate,
-          extraFields: cleanedExtraFields,
-        }
-        : p
+    requestConfirmation(
+      'Confirm Edit Product',
+      `Are you sure you want to save changes to product "${cleanName}"?`,
+      () => {
+        const next = products.map((p) =>
+          p.id === productId
+            ? {
+              ...p,
+              productName: cleanName,
+              size: cleanSize,
+              color: cleanColor,
+              price: cleanPrice,
+              purchaseQuantity: cleanPurchaseQty,
+              totalCost: computedTotal,
+              discountPercent: cleanDiscount,
+              discountPerUnit: computedDiscPerUnit,
+              priceAfterDiscount: computedAfterDisc,
+              sellingPrice: cleanSellingPrice,
+              profit: computedProfit,
+              profitPercent: derivedPricing.profitPercent,
+              profitPerUnit: derivedPricing.profitPerUnitAmount,
+              date: cleanDate,
+              extraFields: cleanedExtraFields,
+            }
+            : p
+        );
+        setProducts(next);
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
+        setPurchaseProductEntries((prev) =>
+          prev.map((entry) =>
+            entry.productId === productId
+              ? {
+                ...entry,
+                productName: cleanName,
+                size: cleanSize,
+                color: cleanColor,
+                price: cleanPrice,
+                purchaseQuantity: cleanPurchaseQty,
+                sellingPrice: cleanSellingPrice,
+                extraFields: cleanedExtraFields.map((f) => ({ ...f })),
+              }
+              : entry
+          )
+        );
+        handleCancelEditProduct();
+      },
+      { confirmLabel: 'Save Changes' }
     );
-    setProducts(next);
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-    setPurchaseProductEntries((prev) =>
-      prev.map((entry) =>
-        entry.productId === productId
-          ? {
-            ...entry,
-            productName: cleanName,
-            size: cleanSize,
-            color: cleanColor,
-            price: cleanPrice,
-            purchaseQuantity: cleanPurchaseQty,
-            sellingPrice: cleanSellingPrice,
-            extraFields: cleanedExtraFields.map((f) => ({ ...f })),
-          }
-          : entry
-      )
-    );
-    handleCancelEditProduct();
   };
 
   // To be Purchased handlers & Excel-sheet helpers
@@ -2569,16 +3905,23 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
 
-    const next = [...toBePurchasedItems, newItem];
-    setToBePurchasedItems(next);
-    localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
-    setTbpName('');
-    setTbpSize('');
-    setTbpColor('');
-    setTbpDate(getTodayDateString());
-    setTbpExtraFields([]);
-    setTbpError('');
-    setTbpMessage('Product added to To be Purchased List.');
+    requestConfirmation(
+      'Confirm Add Product',
+      `Are you sure you want to add "${cleanName}" to the To be Purchased List?`,
+      () => {
+        const next = [...toBePurchasedItems, newItem];
+        setToBePurchasedItems(next);
+        localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
+        setTbpName('');
+        setTbpSize('');
+        setTbpColor('');
+        setTbpDate(getTodayDateString());
+        setTbpExtraFields([]);
+        setTbpError('');
+        setTbpMessage('Product added to To be Purchased List.');
+      },
+      { confirmLabel: 'Add Product' }
+    );
   };
 
   const handleStartEditTbp = (item: ToBePurchasedItem) => {
@@ -2637,30 +3980,45 @@ export default function App() {
       return;
     }
 
-    const next = toBePurchasedItems.map((item) =>
-      item.id === itemId
-        ? {
-          ...item,
-          productName: cleanName,
-          size: cleanSize,
-          color: cleanColor,
-          date: cleanDate,
-          extraFields: cleanedExtraFields,
-        }
-        : item
+    requestConfirmation(
+      'Confirm Edit Product',
+      `Are you sure you want to save changes to "${cleanName}" in To be Purchased List?`,
+      () => {
+        const next = toBePurchasedItems.map((item) =>
+          item.id === itemId
+            ? {
+              ...item,
+              productName: cleanName,
+              size: cleanSize,
+              color: cleanColor,
+              date: cleanDate,
+              extraFields: cleanedExtraFields,
+            }
+            : item
+        );
+        setToBePurchasedItems(next);
+        localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
+        handleCancelEditTbp();
+      },
+      { confirmLabel: 'Save Changes' }
     );
-    setToBePurchasedItems(next);
-    localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
-    handleCancelEditTbp();
   };
 
   const handleDeleteTbp = (itemId: string) => {
-    const next = toBePurchasedItems.filter((item) => item.id !== itemId);
-    setToBePurchasedItems(next);
-    localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
-    if (editingTbpId === itemId) {
-      handleCancelEditTbp();
-    }
+    const target = toBePurchasedItems.find((item) => item.id === itemId);
+    requestConfirmation(
+      'Confirm Delete Product',
+      `Are you sure you want to delete "${target?.productName ?? ''}" from To be Purchased List?`,
+      () => {
+        const next = toBePurchasedItems.filter((item) => item.id !== itemId);
+        setToBePurchasedItems(next);
+        localStorage.setItem(TO_BE_PURCHASED_STORAGE_KEY, JSON.stringify(next));
+        if (editingTbpId === itemId) {
+          handleCancelEditTbp();
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
   };
 
   const tbpExtraColumns: { key: string; label: string }[] = [];
@@ -2705,16 +4063,660 @@ export default function App() {
   const activePopupTbp = activePopupTbpIndex >= 0 ? toBePurchasedItems[activePopupTbpIndex] : null;
 
   const handleDeleteProduct = (productId: string) => {
-    const next = products.filter((p) => p.id !== productId);
-    setProducts(next);
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
-    if (editingProductId === productId) {
-      handleCancelEditProduct();
-    }
-    setPurchaseProductEntries((prev) =>
-      prev.map((entry) => (entry.productId === productId ? { ...entry, productId: '' } : entry))
+    const target = products.find((p) => p.id === productId);
+    requestConfirmation(
+      'Confirm Delete Product',
+      `Are you sure you want to delete product "${target?.productName ?? ''}"?`,
+      () => {
+        const next = products.filter((p) => p.id !== productId);
+        setProducts(next);
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(next));
+        if (editingProductId === productId) {
+          handleCancelEditProduct();
+        }
+        setPurchaseProductEntries((prev) =>
+          prev.map((entry) => (entry.productId === productId ? { ...entry, productId: '' } : entry))
+        );
+        if (sellProductId === productId) {
+          setSellProductId('');
+          setSellProductName('');
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
     );
   };
+
+  // Sell Page — Search & Sell Product Form handlers
+  const handleSellSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setSellProductSearchQuery(sellProductSearchInput.trim());
+  };
+
+  const normalizedSellSearch = sellProductSearchQuery.trim().toLowerCase();
+  const sellSearchedProducts = normalizedSellSearch
+    ? products.filter((product) => {
+        const searchable = [
+          product.productName,
+          product.size,
+          product.color,
+          product.price,
+          product.purchaseQuantity,
+          product.totalCost,
+          product.discountPercent,
+          product.sellingPrice,
+          product.date,
+          product.dealerName ?? '',
+          product.dealerPhone ?? '',
+          product.dealerCompany ?? '',
+          ...product.extraFields.flatMap((f) => [f.name, f.value]),
+        ]
+          .join(' ')
+          .toLowerCase();
+        return normalizedSellSearch.split(/\s+/).every((term) => searchable.includes(term));
+      })
+    : [];
+
+  const filteredClientsForSell = (() => {
+    const q = sellClientSearch.trim().toLowerCase();
+    if (!q) return clients;
+    return clients.filter((client) => {
+      const searchable = [
+        client.phoneNumber,
+        client.clientName,
+        client.email,
+        ...client.extraFields.flatMap((f) => [f.name, f.value]),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return q.split(/\s+/).every((term) => searchable.includes(term));
+    });
+  })();
+
+  const filteredDbProductsForSell = (() => {
+    const q = sellDbProductSearch.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((product) => {
+      const searchable = [
+        product.productName,
+        product.size,
+        product.color,
+        product.price,
+        product.sellingPrice,
+        product.dealerName ?? '',
+        ...product.extraFields.flatMap((f) => [f.name, f.value]),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return q.split(/\s+/).every((term) => searchable.includes(term));
+    });
+  })();
+
+  const selectedSellDbProduct = sellProductId
+    ? products.find((p) => p.id === sellProductId) ?? null
+    : null;
+
+  const sellAvailableSizes = (() => {
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    const addToken = (val: string) => {
+      const clean = val.trim();
+      if (!clean || clean === '-') return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(clean);
+      }
+    };
+    if (selectedSellDbProduct) {
+      parseMultiTokens(selectedSellDbProduct.size).forEach(addToken);
+    }
+    sizes.forEach(addToken);
+    return merged;
+  })();
+
+  const sellAvailableColors = (() => {
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    const addToken = (val: string) => {
+      const clean = val.trim();
+      if (!clean || clean === '-') return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(clean);
+      }
+    };
+    if (selectedSellDbProduct) {
+      parseMultiTokens(selectedSellDbProduct.color).forEach(addToken);
+    }
+    colors.forEach(addToken);
+    return merged;
+  })();
+
+  const storedSellingPricesForSelected = (() => {
+    if (!selectedSellDbProduct) return [];
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addPrice = (p: string) => {
+      const clean = p.trim();
+      if (!clean || clean === '-') return;
+      if (!seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    };
+    addPrice(selectedSellDbProduct.sellingPrice);
+    products
+      .filter(
+        (p) =>
+          p.productName.trim().toLowerCase() ===
+          selectedSellDbProduct.productName.trim().toLowerCase()
+      )
+      .forEach((p) => addPrice(p.sellingPrice));
+    return list;
+  })();
+
+  const computedSellTotalPrice = computeTotalCost(sellSellingPrice, sellProductQuantity);
+
+  const computedSellPriceAfterDiscount = (() => {
+    if (!computedSellTotalPrice || computedSellTotalPrice === '-') return '';
+    const total = Number(computedSellTotalPrice);
+    if (!Number.isFinite(total)) return '';
+    const dStr = sellDiscount.trim();
+    if (!dStr || dStr === '-') return roundTwo(total);
+    const d = Number(dStr);
+    if (!Number.isFinite(d) || d < 0) return '';
+    if (sellDiscountMode === 'percent') {
+      if (d > 100) return '';
+      return roundTwo(total * (1 - d / 100));
+    }
+    return roundTwo(Math.max(0, total - d));
+  })();
+
+  const handleSelectSellClient = (selectedId: string) => {
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+    if (!selectedId) {
+      setSellClientId('');
+      setSellClientName('');
+      setSellClientPhone('');
+      setSellClientEmail('');
+      setSellClientExtraFields([]);
+      return;
+    }
+    const found = clients.find((c) => c.id === selectedId);
+    if (!found) return;
+    setSellClientId(found.id);
+    setSellClientName(found.clientName);
+    setSellClientPhone(found.phoneNumber);
+    setSellClientEmail(found.email);
+    setSellClientExtraFields(found.extraFields.map((f) => ({ ...f })));
+  };
+
+  const handleAddSellClientExtraField = () => {
+    setSellClientExtraFields((prev) => [...prev, createEmptyField()]);
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  const handleRemoveSellClientExtraField = (id: string) => {
+    setSellClientExtraFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleSellClientExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setSellClientExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  const handleSelectSellProduct = (selectedId: string) => {
+    setSellFormError('');
+    setSellFormMessage('');
+    if (!selectedId) {
+      setSellProductId('');
+      setSellProductName('');
+      setSellProductSize('');
+      setSellProductColor('');
+      setSellSellingPrice('');
+      setSellProductQuantity('');
+      return;
+    }
+    const found = products.find((p) => p.id === selectedId);
+    if (!found) return;
+    // Only auto-fill Product Name; Size, Color, Selling Price, and Quantity are chosen/entered by admin
+    setSellProductId(found.id);
+    setSellProductName(found.productName);
+    setSellProductSize('');
+    setSellProductColor('');
+    setSellSellingPrice('');
+    setSellProductQuantity('');
+  };
+
+  const handleAddSellProductExtraField = () => {
+    setSellProductExtraFields((prev) => [...prev, createEmptyField()]);
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  const handleRemoveSellProductExtraField = (id: string) => {
+    setSellProductExtraFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleSellProductExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setSellProductExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  const handleSubmitSellForm = (e: FormEvent) => {
+    e.preventDefault();
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+
+    const cleanClientName = sellClientName.trim();
+    const cleanClientPhone = sellClientPhone.trim();
+    const cleanClientEmail = sellClientEmail.trim();
+
+    if (!cleanClientName || !cleanClientPhone || !cleanClientEmail) {
+      setSellClientError('Client Name, Phone Number, and Email are required.');
+      setSellFormError('Cannot save sell: please complete Client Information.');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanClientPhone)) {
+      setSellClientError('Phone Number must contain numbers only (or "-" if none).');
+      setSellFormError('Cannot save sell: please enter a valid client Phone Number.');
+      return;
+    }
+
+    const dbProduct = sellProductId ? products.find((p) => p.id === sellProductId) : undefined;
+    if (!dbProduct) {
+      setSellFormError(
+        'You can only sell products that exist in our database. Please select a product from Select Existing Product.'
+      );
+      return;
+    }
+
+    const cleanSize = sellProductSize.trim();
+    const cleanColor = sellProductColor.trim();
+    const cleanSellingPrice = sellSellingPrice.trim();
+    const cleanQty = sellProductQuantity.trim();
+    const cleanDate = sellDate.trim();
+    const cleanDiscount = sellDiscount.trim();
+
+    if (!cleanSize || !cleanColor || !cleanSellingPrice || !cleanQty || !cleanDate || !cleanDiscount) {
+      setSellFormError(
+        'Size, Color, Selling Price, Product Quantity, Date, and Discount are required.'
+      );
+      return;
+    }
+
+    if (!isValidDecimalOrHyphen(cleanSellingPrice)) {
+      setSellFormError('Selling Price must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanQty)) {
+      setSellFormError('Product Quantity must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    if (!isValidDecimalOrHyphen(cleanDiscount)) {
+      setSellFormError('Discount must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    if (sellDiscountMode === 'percent' && cleanDiscount !== '-') {
+      const pctNum = Number(cleanDiscount);
+      if (!Number.isFinite(pctNum) || pctNum < 0 || pctNum > 100) {
+        setSellFormError('Percentage discount must be between 0 and 100.');
+        return;
+      }
+    }
+
+    const cleanedClientExtras = sellClientExtraFields
+      .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const cleanedProductExtras = sellProductExtraFields
+      .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    requestConfirmation(
+      'Confirm Sale',
+      `Are you sure you want to complete this sale of "${dbProduct.productName}" (Qty: ${cleanQty}, Total: ${formatTakaCell(
+        computedSellTotalPrice
+      )}) to "${cleanClientName}"?`,
+      () => {
+        const existingClient = sellClientId
+          ? clients.find((c) => c.id === sellClientId)
+          : clients.find(
+              (c) =>
+                cleanClientPhone !== '-' &&
+                c.phoneNumber.trim() === cleanClientPhone
+            );
+
+        let savedClient: Client;
+        let nextClients: Client[];
+        if (existingClient) {
+          savedClient = {
+            ...existingClient,
+            clientName: cleanClientName,
+            phoneNumber: cleanClientPhone,
+            email: cleanClientEmail,
+            extraFields: cleanedClientExtras,
+          };
+          nextClients = clients.map((c) => (c.id === existingClient.id ? savedClient : c));
+        } else {
+          savedClient = {
+            id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+            clientName: cleanClientName,
+            phoneNumber: cleanClientPhone,
+            email: cleanClientEmail,
+            extraFields: cleanedClientExtras,
+            createdAt: new Date().toISOString(),
+          };
+          nextClients = [...clients, savedClient];
+        }
+
+        setClients(nextClients);
+        localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
+
+        const nextSellInvoiceNumber = `SINV-${String(sales.length + 1).padStart(4, '0')}`;
+        const newSale: SaleRecord = {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          invoiceNumber: nextSellInvoiceNumber,
+          clientId: savedClient.id,
+          clientName: savedClient.clientName,
+          clientPhone: savedClient.phoneNumber,
+          clientEmail: savedClient.email,
+          clientExtraFields: cleanedClientExtras,
+          productId: dbProduct.id,
+          productName: dbProduct.productName,
+          size: cleanSize,
+          color: cleanColor,
+          sellingPrice: cleanSellingPrice,
+          quantity: cleanQty,
+          date: cleanDate,
+          discountValue: cleanDiscount,
+          discountMode: sellDiscountMode,
+          totalPrice: computedSellTotalPrice,
+          priceAfterDiscount: computedSellPriceAfterDiscount,
+          extraFields: cleanedProductExtras,
+          createdAt: new Date().toISOString(),
+        };
+
+        const nextSales = [newSale, ...sales];
+        setSales(nextSales);
+        localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
+
+        setSellClientSearch('');
+        setSellClientId('');
+        setSellClientName('');
+        setSellClientPhone('');
+        setSellClientEmail('');
+        setSellClientExtraFields([]);
+        setSellDbProductSearch('');
+        setSellProductId('');
+        setSellProductName('');
+        setSellProductSize('');
+        setSellProductColor('');
+        setSellSellingPrice('');
+        setSellProductQuantity('');
+        setSellDate(getTodayDateString());
+        setSellDiscount('');
+        setSellDiscountMode('taka');
+        setSellProductExtraFields([]);
+        setSellClientError('');
+        setSellFormError('');
+        setSellFormMessage(
+          `Sale completed! Invoice ${nextSellInvoiceNumber} created for ${savedClient.clientName}.`
+        );
+        setCongratsSellInvoice(newSale);
+      },
+      { confirmLabel: 'Complete Sale' }
+    );
+  };
+
+  const handleDeleteSale = (saleId: string) => {
+    const target = sales.find((s) => s.id === saleId);
+    requestConfirmation(
+      'Confirm Delete Sell Invoice',
+      `Are you sure you want to delete sell invoice ${target?.invoiceNumber ?? ''}?`,
+      () => {
+        const next = sales.filter((s) => s.id !== saleId);
+        setSales(next);
+        localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(next));
+        if (activeSellInvoicePopup?.id === saleId) {
+          setActiveSellInvoicePopup(null);
+        }
+        if (congratsSellInvoice?.id === saleId) {
+          setCongratsSellInvoice(null);
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
+  };
+
+  // Clients tab CRUD & Excel-sheet helpers
+  const handleAddClientExtraField = () => {
+    setNewClientExtraFields((prev) => [...prev, createEmptyField()]);
+    setClientTabError('');
+    setClientTabMessage('');
+  };
+
+  const handleRemoveClientExtraField = (id: string) => {
+    setNewClientExtraFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleClientExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setNewClientExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+    setClientTabError('');
+    setClientTabMessage('');
+  };
+
+  const handleAddClient = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanName = newClientName.trim();
+    const cleanPhone = newClientPhone.trim();
+    const cleanEmail = newClientEmail.trim();
+
+    if (!cleanName || !cleanPhone || !cleanEmail) {
+      setClientTabError('Client Name, Phone Number, and Email are required.');
+      setClientTabMessage('');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanPhone)) {
+      setClientTabError('Phone Number must contain numbers only (or "-" if none).');
+      setClientTabMessage('');
+      return;
+    }
+
+    const cleanedExtras = newClientExtraFields
+      .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    const newClient: Client = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      clientName: cleanName,
+      phoneNumber: cleanPhone,
+      email: cleanEmail,
+      extraFields: cleanedExtras,
+      createdAt: new Date().toISOString(),
+    };
+
+    requestConfirmation(
+      'Confirm Add Client',
+      `Are you sure you want to add client "${cleanName}"?`,
+      () => {
+        const next = [...clients, newClient];
+        setClients(next);
+        localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(next));
+        setNewClientName('');
+        setNewClientPhone('');
+        setNewClientEmail('');
+        setNewClientExtraFields([]);
+        setClientTabError('');
+        setClientTabMessage('Client added.');
+      },
+      { confirmLabel: 'Add Client' }
+    );
+  };
+
+  const handleStartEditClient = (client: Client) => {
+    setEditingClientId(client.id);
+    setEditClientName(client.clientName);
+    setEditClientPhone(client.phoneNumber);
+    setEditClientEmail(client.email);
+    setEditClientExtraFields(client.extraFields.map((f) => ({ ...f })));
+    setEditClientError('');
+  };
+
+  const handleCancelEditClient = () => {
+    setEditingClientId(null);
+    setEditClientName('');
+    setEditClientPhone('');
+    setEditClientEmail('');
+    setEditClientExtraFields([]);
+    setEditClientError('');
+  };
+
+  const handleAddEditClientExtraField = () => {
+    setEditClientExtraFields((prev) => [...prev, createEmptyField()]);
+    setEditClientError('');
+  };
+
+  const handleRemoveEditClientExtraField = (id: string) => {
+    setEditClientExtraFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const handleEditClientExtraFieldChange = (id: string, key: 'name' | 'value', val: string) => {
+    setEditClientExtraFields((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, [key]: val } : f))
+    );
+    setEditClientError('');
+  };
+
+  const handleSaveEditedClient = (e: FormEvent, clientId: string) => {
+    e.preventDefault();
+    const cleanName = editClientName.trim();
+    const cleanPhone = editClientPhone.trim();
+    const cleanEmail = editClientEmail.trim();
+
+    if (!cleanName || !cleanPhone || !cleanEmail) {
+      setEditClientError('Client Name, Phone Number, and Email are required.');
+      return;
+    }
+
+    if (!isValidNumericOrHyphen(cleanPhone)) {
+      setEditClientError('Phone Number must contain numbers only (or "-" if none).');
+      return;
+    }
+
+    const cleanedExtras = editClientExtraFields
+      .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+      .filter((f) => f.name !== '' || f.value !== '');
+
+    requestConfirmation(
+      'Confirm Edit Client',
+      `Are you sure you want to save changes to client "${cleanName}"?`,
+      () => {
+        const next = clients.map((c) =>
+          c.id === clientId
+            ? {
+                ...c,
+                clientName: cleanName,
+                phoneNumber: cleanPhone,
+                email: cleanEmail,
+                extraFields: cleanedExtras,
+              }
+            : c
+        );
+        setClients(next);
+        localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(next));
+        if (sellClientId === clientId) {
+          setSellClientName(cleanName);
+          setSellClientPhone(cleanPhone);
+          setSellClientEmail(cleanEmail);
+          setSellClientExtraFields(cleanedExtras.map((f) => ({ ...f })));
+        }
+        handleCancelEditClient();
+      },
+      { confirmLabel: 'Save Changes' }
+    );
+  };
+
+  const handleDeleteClient = (clientId: string) => {
+    const target = clients.find((c) => c.id === clientId);
+    requestConfirmation(
+      'Confirm Delete Client',
+      `Are you sure you want to delete client "${target?.clientName ?? ''}"?`,
+      () => {
+        const next = clients.filter((c) => c.id !== clientId);
+        setClients(next);
+        localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(next));
+        if (editingClientId === clientId) {
+          handleCancelEditClient();
+        }
+        if (sellClientId === clientId) {
+          setSellClientId('');
+        }
+      },
+      { confirmLabel: 'Delete', variant: 'danger' }
+    );
+  };
+
+  const clientExtraColumns: { key: string; label: string }[] = [];
+  const seenClientExtraKeys = new Set<string>();
+  let hasUnnamedClientExtra = false;
+
+  for (const client of clients) {
+    for (const field of client.extraFields) {
+      const cleanFieldName = field.name.trim();
+      if (!cleanFieldName) {
+        if (field.value.trim()) {
+          hasUnnamedClientExtra = true;
+        }
+        continue;
+      }
+      const lowerKey = cleanFieldName.toLowerCase();
+      if (!seenClientExtraKeys.has(lowerKey)) {
+        seenClientExtraKeys.add(lowerKey);
+        clientExtraColumns.push({ key: lowerKey, label: cleanFieldName });
+      }
+    }
+  }
+
+  const getClientExtraCellValue = (client: Client, colKey: string): string => {
+    return client.extraFields
+      .filter((f) => f.name.trim().toLowerCase() === colKey)
+      .map((f) => f.value.trim())
+      .filter(Boolean)
+      .join(', ');
+  };
+
+  const getClientUnnamedExtraValue = (client: Client): string => {
+    return client.extraFields
+      .filter((f) => !f.name.trim() && f.value.trim())
+      .map((f) => f.value.trim())
+      .join(', ');
+  };
+
+  const activePopupClientIndex = editingClientId
+    ? clients.findIndex((c) => c.id === editingClientId)
+    : -1;
+  const activePopupClient = activePopupClientIndex >= 0 ? clients[activePopupClientIndex] : null;
 
   const productExtraColumns: { key: string; label: string }[] = [];
   const seenProductExtraKeys = new Set<string>();
@@ -2807,16 +4809,23 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
 
-    const next = [...staffAccounts, newStaff];
-    setStaffAccounts(next);
-    localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(next));
+    requestConfirmation(
+      'Confirm Create Staff',
+      `Are you sure you want to create staff account for "${newStaff.name}"?`,
+      () => {
+        const next = [...staffAccounts, newStaff];
+        setStaffAccounts(next);
+        localStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(next));
 
-    setStaffName('');
-    setStaffPhone('');
-    setStaffEmail('');
-    setStaffPassword('');
-    setStaffError('');
-    setStaffMessage('Staff account created.');
+        setStaffName('');
+        setStaffPhone('');
+        setStaffEmail('');
+        setStaffPassword('');
+        setStaffError('');
+        setStaffMessage('Staff account created.');
+      },
+      { confirmLabel: 'Create Staff' }
+    );
   };
 
   const handleOpenSettings = () => {
@@ -2849,18 +4858,1090 @@ export default function App() {
       role: 'admin',
     };
 
-    setAdminAccount(updated);
-    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(updated));
-    localStorage.setItem(
-      AUTH_STORAGE_KEY,
-      JSON.stringify({
-        name: updated.name,
-        email: updated.email,
-        role: updated.role,
-      })
+    requestConfirmation(
+      'Confirm Save Account',
+      'Are you sure you want to update your admin account details?',
+      () => {
+        setAdminAccount(updated);
+        localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(updated));
+        localStorage.setItem(
+          AUTH_STORAGE_KEY,
+          JSON.stringify({
+            name: updated.name,
+            email: updated.email,
+            role: updated.role,
+          })
+        );
+        setSaveMessage('Account details saved.');
+      },
+      { confirmLabel: 'Save Changes' }
     );
-    setSaveMessage('Account details saved.');
   };
+
+  const totalPurchasedCost = products.reduce((sum, product) => {
+    const raw =
+      (product.priceAfterDiscount && product.priceAfterDiscount !== '-'
+        ? product.priceAfterDiscount
+        : product.totalCost && product.totalCost !== '-'
+          ? product.totalCost
+          : computeTotalCost(product.price, product.purchaseQuantity)) || '';
+    const num = Number(raw);
+    return Number.isFinite(num) ? sum + num : sum;
+  }, 0);
+
+  const totalSoldCost = sales.reduce((sum, sale) => {
+    const raw =
+      (sale.priceAfterDiscount && sale.priceAfterDiscount !== '-'
+        ? sale.priceAfterDiscount
+        : sale.totalPrice && sale.totalPrice !== '-'
+          ? sale.totalPrice
+          : computeTotalCost(sale.sellingPrice, sale.quantity)) || '';
+    const num = Number(raw);
+    return Number.isFinite(num) ? sum + num : sum;
+  }, 0);
+
+  const totalExpenseCost = expenses.reduce((sum, expense) => {
+    const raw = expense.amount.trim();
+    if (!raw || raw === '-') return sum;
+    const num = Number(raw);
+    return Number.isFinite(num) ? Math.round((sum + num) * 100) / 100 : sum;
+  }, 0);
+
+  const totalExpenditure = Math.round((totalPurchasedCost + totalExpenseCost) * 100) / 100;
+
+  // Deduct Total Sold from Total Purchased: if Purchased > Sold => Loss, if Sold > Purchased => Profit
+  const companyNetProfitOrLoss = Math.round((totalSoldCost - totalPurchasedCost) * 100) / 100;
+  const companyFinancialStatus: 'profit' | 'loss' | 'even' =
+    companyNetProfitOrLoss > 0 ? 'profit' : companyNetProfitOrLoss < 0 ? 'loss' : 'even';
+
+  const companyRecoveryPercent = (() => {
+    if (totalPurchasedCost <= 0) {
+      return totalSoldCost > 0 ? 100 : 0;
+    }
+    return Math.round((totalSoldCost / totalPurchasedCost) * 100);
+  })();
+  const hudGaugePercent = Math.max(0, Math.min(100, companyRecoveryPercent));
+  const hudGaugeRadius = 56;
+  const hudGaugeCircumference = 2 * Math.PI * hudGaugeRadius;
+  const hudGaugeOffset = hudGaugeCircumference * (1 - hudGaugePercent / 100);
+
+  const formatAnalyticsCurrency = (amount: number): string => {
+    const rounded = Math.round(amount * 100) / 100;
+    return `৳ ${rounded.toLocaleString('en-US', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    })}`;
+  };
+
+  interface DailyAnalyticsRecord {
+    date: string;
+    purchasedCost: number;
+    purchasedQty: number;
+    soldCost: number;
+    soldQty: number;
+    netDiff: number;
+    purchaseItems: {
+      id: string;
+      productName: string;
+      size: string;
+      color: string;
+      quantity: number;
+      cost: number;
+      dealerName: string;
+    }[];
+    sellItems: {
+      id: string;
+      invoiceNumber: string;
+      productName: string;
+      size: string;
+      color: string;
+      quantity: number;
+      amount: number;
+      clientName: string;
+    }[];
+  }
+
+  const allDailyAnalytics: DailyAnalyticsRecord[] = (() => {
+    const map = new Map<string, DailyAnalyticsRecord>();
+
+    const getOrCreateDay = (rawDate: string, fallbackIso: string): DailyAnalyticsRecord => {
+      const cleanDate = rawDate.trim();
+      const dayKey =
+        cleanDate && cleanDate !== '-' ? cleanDate : (fallbackIso || '').slice(0, 10) || 'Unknown';
+      let record = map.get(dayKey);
+      if (!record) {
+        record = {
+          date: dayKey,
+          purchasedCost: 0,
+          purchasedQty: 0,
+          soldCost: 0,
+          soldQty: 0,
+          netDiff: 0,
+          purchaseItems: [],
+          sellItems: [],
+        };
+        map.set(dayKey, record);
+      }
+      return record;
+    };
+
+    for (const product of products) {
+      const day = getOrCreateDay(product.date, product.createdAt);
+      const rawCost =
+        (product.priceAfterDiscount && product.priceAfterDiscount !== '-'
+          ? product.priceAfterDiscount
+          : product.totalCost && product.totalCost !== '-'
+            ? product.totalCost
+            : computeTotalCost(product.price, product.purchaseQuantity)) || '';
+      const costNum = Number(rawCost);
+      const safeCost = Number.isFinite(costNum) ? costNum : 0;
+      const qtyNum = Number(product.purchaseQuantity.trim());
+      const safeQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+
+      day.purchasedCost += safeCost;
+      day.purchasedQty += safeQty;
+      day.purchaseItems.push({
+        id: product.id,
+        productName: product.productName,
+        size: product.size,
+        color: product.color,
+        quantity: safeQty,
+        cost: safeCost,
+        dealerName: product.dealerName || '-',
+      });
+    }
+
+    for (const sale of sales) {
+      const day = getOrCreateDay(sale.date, sale.createdAt);
+      const rawAmount =
+        (sale.priceAfterDiscount && sale.priceAfterDiscount !== '-'
+          ? sale.priceAfterDiscount
+          : sale.totalPrice && sale.totalPrice !== '-'
+            ? sale.totalPrice
+            : computeTotalCost(sale.sellingPrice, sale.quantity)) || '';
+      const amountNum = Number(rawAmount);
+      const safeAmount = Number.isFinite(amountNum) ? amountNum : 0;
+      const qtyNum = Number(sale.quantity.trim());
+      const safeQty = Number.isFinite(qtyNum) && qtyNum > 0 ? qtyNum : 0;
+
+      day.soldCost += safeAmount;
+      day.soldQty += safeQty;
+      day.sellItems.push({
+        id: sale.id,
+        invoiceNumber: sale.invoiceNumber,
+        productName: sale.productName,
+        size: sale.size,
+        color: sale.color,
+        quantity: safeQty,
+        amount: safeAmount,
+        clientName: sale.clientName || '-',
+      });
+    }
+
+    const list = Array.from(map.values()).map((d) => ({
+      ...d,
+      netDiff: d.soldCost - d.purchasedCost,
+    }));
+    list.sort((a, b) => b.date.localeCompare(a.date));
+    return list;
+  })();
+
+  const filteredDailyAnalytics = (() => {
+    if (analyticsRange === 'all') return allDailyAnalytics;
+    if (analyticsRange === 'date') {
+      const target = analyticsSpecificDate.trim();
+      if (!target) return allDailyAnalytics;
+      return allDailyAnalytics.filter((day) => day.date === target);
+    }
+    if (analyticsRange === 'month') {
+      const targetMonth = analyticsSpecificMonth.trim();
+      if (!targetMonth) return allDailyAnalytics;
+      return allDailyAnalytics.filter((day) => day.date.startsWith(`${targetMonth}-`));
+    }
+    if (analyticsRange === 'year') {
+      const targetYear = analyticsSpecificYear.trim();
+      if (!targetYear) return allDailyAnalytics;
+      return allDailyAnalytics.filter((day) => day.date.startsWith(`${targetYear}-`));
+    }
+    const daysLimit = analyticsRange === '7d' ? 7 : 30;
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    const cutoff = new Date(today);
+    cutoff.setDate(cutoff.getDate() - (daysLimit - 1));
+    cutoff.setHours(0, 0, 0, 0);
+    return allDailyAnalytics.filter((day) => {
+      const parsed = new Date(`${day.date}T00:00:00`);
+      if (Number.isNaN(parsed.getTime())) return false;
+      return parsed >= cutoff && parsed <= today;
+    });
+  })();
+
+  const availableAnalyticsYears = (() => {
+    const yearSet = new Set<string>([getTodayDateString().slice(0, 4)]);
+    for (const day of allDailyAnalytics) {
+      const yr = day.date.slice(0, 4);
+      if (/^\d{4}$/.test(yr)) yearSet.add(yr);
+    }
+    if (/^\d{4}$/.test(analyticsSpecificYear)) {
+      yearSet.add(analyticsSpecificYear);
+    }
+    return Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+  })();
+
+  const filteredPeriodPurchasedCost = filteredDailyAnalytics.reduce(
+    (sum, d) => sum + d.purchasedCost,
+    0
+  );
+  const filteredPeriodPurchasedQty = filteredDailyAnalytics.reduce(
+    (sum, d) => sum + d.purchasedQty,
+    0
+  );
+  const filteredPeriodSoldCost = filteredDailyAnalytics.reduce((sum, d) => sum + d.soldCost, 0);
+  const filteredPeriodSoldQty = filteredDailyAnalytics.reduce((sum, d) => sum + d.soldQty, 0);
+
+  const chartDailyAnalytics = [...filteredDailyAnalytics].reverse();
+
+  const maxDailyChartValue = (() => {
+    let maxVal = 0;
+    for (const day of chartDailyAnalytics) {
+      const pVal = analyticsMetric === 'amount' ? day.purchasedCost : day.purchasedQty;
+      const sVal = analyticsMetric === 'amount' ? day.soldCost : day.soldQty;
+      if (pVal > maxVal) maxVal = pVal;
+      if (sVal > maxVal) maxVal = sVal;
+    }
+    return maxVal > 0 ? maxVal : 1;
+  })();
+
+  const activeAnalyticsDayRecord = selectedAnalyticsDate
+    ? filteredDailyAnalytics.find((d) => d.date === selectedAnalyticsDate) ?? null
+    : null;
+
+  const formatShortDayLabel = (isoDate: string): string => {
+    const parts = isoDate.split('-');
+    if (parts.length !== 3) return isoDate;
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    const mIdx = Number(parts[1]) - 1;
+    const dayNum = Number(parts[2]);
+    if (mIdx >= 0 && mIdx < 12 && Number.isFinite(dayNum)) {
+      return `${monthNames[mIdx]} ${dayNum}`;
+    }
+    return isoDate;
+  };
+
+  // Stock aggregation directly from Purchase Invoices & Sell Invoices (matched by Product Name)
+  const stockSummaryList: StockSummaryItem[] = (() => {
+    const map = new Map<string, StockSummaryItem>();
+
+    const getOrCreate = (rawName: string): StockSummaryItem | null => {
+      const cleanName = rawName.trim();
+      if (!cleanName) return null;
+      const key = cleanName.toLowerCase();
+      let record = map.get(key);
+      if (!record) {
+        record = {
+          key,
+          productName: cleanName,
+          purchasedQty: 0,
+          soldQty: 0,
+          currentQty: 0,
+          purchaseEntries: [],
+          sellEntries: [],
+        };
+        map.set(key, record);
+      }
+      return record;
+    };
+
+    for (const inv of invoices) {
+      for (const item of inv.items) {
+        const record = getOrCreate(item.productName);
+        if (!record) continue;
+        const parsedQty = Number(item.purchaseQuantity.trim());
+        const numericQty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 0;
+        record.purchasedQty += numericQty;
+        record.purchaseEntries.push({
+          invoiceNumber: inv.invoiceNumber,
+          date: inv.date,
+          dealerName: inv.dealer.dealerName,
+          dealerCompany: inv.dealer.company,
+          size: item.size,
+          color: item.color,
+          purchasePrice: item.purchasePrice,
+          quantity: numericQty,
+          rawQuantity: item.purchaseQuantity,
+          totalCost: item.totalCost,
+          extraFields: item.extraFields,
+        });
+      }
+    }
+
+    for (const sale of sales) {
+      const record = getOrCreate(sale.productName);
+      if (!record) continue;
+      const parsedQty = Number(sale.quantity.trim());
+      const numericQty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 0;
+      record.soldQty += numericQty;
+      record.sellEntries.push({
+        invoiceNumber: sale.invoiceNumber,
+        date: sale.date,
+        clientName: sale.clientName,
+        clientPhone: sale.clientPhone,
+        size: sale.size,
+        color: sale.color,
+        sellingPrice: sale.sellingPrice,
+        quantity: numericQty,
+        rawQuantity: sale.quantity,
+        totalPrice: sale.totalPrice,
+        discountLabel: formatSellDiscountLabel(sale),
+        priceAfterDiscount: sale.priceAfterDiscount || sale.totalPrice,
+        extraFields: sale.extraFields,
+      });
+    }
+
+    const result: StockSummaryItem[] = [];
+    for (const item of map.values()) {
+      item.currentQty = item.purchasedQty - item.soldQty;
+      result.push(item);
+    }
+    return result;
+  })();
+
+  const matchesStockSearch = (
+    item: StockSummaryItem,
+    mode: 'in-stock' | 'stock-out' | 'current-stock'
+  ): boolean => {
+    const q = stockSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    const parts: string[] = [
+      item.productName,
+      String(item.purchasedQty),
+      String(item.soldQty),
+      String(item.currentQty),
+    ];
+    if (mode === 'in-stock' || mode === 'current-stock') {
+      for (const entry of item.purchaseEntries) {
+        parts.push(
+          entry.invoiceNumber,
+          entry.date,
+          entry.dealerName,
+          entry.dealerCompany,
+          entry.size,
+          entry.color,
+          entry.purchasePrice,
+          entry.rawQuantity,
+          entry.totalCost,
+          ...entry.extraFields.flatMap((f) => [f.name, f.value])
+        );
+      }
+    }
+    if (mode === 'stock-out' || mode === 'current-stock') {
+      for (const entry of item.sellEntries) {
+        parts.push(
+          entry.invoiceNumber,
+          entry.date,
+          entry.clientName,
+          entry.clientPhone,
+          entry.size,
+          entry.color,
+          entry.sellingPrice,
+          entry.rawQuantity,
+          entry.totalPrice,
+          entry.discountLabel,
+          entry.priceAfterDiscount,
+          ...entry.extraFields.flatMap((f) => [f.name, f.value])
+        );
+      }
+    }
+    const searchable = parts.join(' ').toLowerCase();
+    return q.split(/\s+/).every((term) => searchable.includes(term));
+  };
+
+  const inStockItems = stockSummaryList.filter(
+    (item) => item.purchaseEntries.length > 0 && matchesStockSearch(item, 'in-stock')
+  );
+  const stockOutItems = stockSummaryList.filter(
+    (item) => item.sellEntries.length > 0 && matchesStockSearch(item, 'stock-out')
+  );
+  const currentStockItems = stockSummaryList.filter((item) =>
+    matchesStockSearch(item, 'current-stock')
+  );
+
+  const handleStockSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setStockSearchQuery(stockSearchInput.trim());
+  };
+
+  const handleDownloadAllProductsExcel = () => {
+    const headers = [
+      '#',
+      'Product Name',
+      'Size',
+      'Color',
+      'Purchase Price',
+      'Purchase Quantity',
+      'Total Cost',
+      'Discount (%)',
+      'Discount Per Unit',
+      'Price After Discount',
+      'Selling Price',
+      'Profit',
+      'Profit (%)',
+      'Profit Per Unit',
+      'Date',
+      'Dealer Name',
+      'Dealer Phone',
+      'Dealer Company',
+      ...productExtraColumns.map((col) => col.label),
+      ...(hasUnnamedProductExtra ? ['Extra'] : []),
+    ];
+
+    const rows = products.map((product, index) => {
+      const totalCostStr =
+        product.totalCost || computeTotalCost(product.price, product.purchaseQuantity);
+      const derived = computePricingFromSellingPrice(
+        product.price,
+        product.sellingPrice,
+        product.purchaseQuantity,
+        product.discountPercent || '0'
+      );
+      const profitVal =
+        product.profit || derived.profitAmount || computeProfit(product.sellingPrice, product.price);
+      const profitPctVal = product.profitPercent || derived.profitPercent;
+      const profitPerUnitVal = product.profitPerUnit || derived.profitPerUnitAmount;
+
+      return [
+        String(index + 1),
+        formatExcelCell(product.productName),
+        formatExcelCell(product.size),
+        formatExcelCell(product.color),
+        formatTakaCell(product.price),
+        formatExcelCell(product.purchaseQuantity),
+        formatTakaCell(totalCostStr),
+        formatPercentCell(product.discountPercent),
+        formatTakaCell(product.discountPerUnit),
+        formatTakaCell(product.priceAfterDiscount),
+        formatTakaCell(product.sellingPrice),
+        formatTakaCell(profitVal),
+        formatPercentCell(profitPctVal),
+        formatTakaCell(profitPerUnitVal),
+        formatExcelCell(product.date),
+        formatExcelCell(product.dealerName),
+        formatExcelCell(product.dealerPhone),
+        formatExcelCell(product.dealerCompany),
+        ...productExtraColumns.map((col) =>
+          formatExcelCell(getProductExtraCellValue(product, col.key))
+        ),
+        ...(hasUnnamedProductExtra
+          ? [formatExcelCell(getProductUnnamedExtraValue(product))]
+          : []),
+      ];
+    });
+
+    downloadExcelTable('All_Products', 'All Products', headers, rows);
+  };
+
+  const handleDownloadPurchaseInvoicesExcel = () => {
+    const headers = [
+      '#',
+      'Invoice No',
+      'Date',
+      'Dealer Name',
+      'Dealer Phone',
+      'Company',
+      'Items',
+      'Products Details',
+      'Total Price',
+      'Discount',
+      'Discount Per Unit',
+      'Price After Discount',
+    ];
+
+    const rows = invoices.map((inv, index) => {
+      const productsSummary = inv.items
+        .map(
+          (item) =>
+            `${item.productName} (${formatExcelCell(item.size)}/${formatExcelCell(item.color)}) x ${formatExcelCell(item.purchaseQuantity)} @ ${formatTakaCell(item.purchasePrice)}`
+        )
+        .join('; ');
+
+      return [
+        String(index + 1),
+        inv.invoiceNumber,
+        formatExcelCell(inv.date),
+        formatExcelCell(inv.dealer.dealerName),
+        formatExcelCell(inv.dealer.phoneNumber),
+        formatExcelCell(inv.dealer.company),
+        String(inv.items.length),
+        productsSummary || '-',
+        formatTakaCell(inv.totalPrice),
+        inv.discountPercent ? `${inv.discountPercent}%` : '-',
+        formatTakaCell(inv.discountPerUnit),
+        formatTakaCell(inv.priceAfterDiscount),
+      ];
+    });
+
+    downloadExcelTable('Purchase_Invoices', 'Purchase Invoices', headers, rows);
+  };
+
+  const handleDownloadSellInvoicesExcel = () => {
+    const headers = [
+      '#',
+      'Invoice No',
+      'Date',
+      'Client Name',
+      'Phone',
+      'Email',
+      'Product',
+      'Size',
+      'Color',
+      'Selling Price',
+      'Qty',
+      'Total Price',
+      'Discount',
+      'Price After Discount',
+    ];
+
+    const rows = sales.map((sale, index) => [
+      String(index + 1),
+      sale.invoiceNumber,
+      formatExcelCell(sale.date),
+      formatExcelCell(sale.clientName),
+      formatExcelCell(sale.clientPhone),
+      formatExcelCell(sale.clientEmail),
+      formatExcelCell(sale.productName),
+      formatExcelCell(sale.size),
+      formatExcelCell(sale.color),
+      formatTakaCell(sale.sellingPrice),
+      formatExcelCell(sale.quantity),
+      formatTakaCell(sale.totalPrice),
+      formatSellDiscountLabel(sale),
+      formatTakaCell(sale.priceAfterDiscount || sale.totalPrice),
+    ]);
+
+    downloadExcelTable('Sell_Invoices', 'Sell Invoices', headers, rows);
+  };
+
+  // Running cumulative total expense rows & Excel export
+  const expenseTableRows = (() => {
+    let runningTotal = 0;
+    return expenses.map((expense) => {
+      const raw = expense.amount.trim();
+      const num = raw && raw !== '-' ? Number(raw) : 0;
+      const safeNum = Number.isFinite(num) ? num : 0;
+      runningTotal = Math.round((runningTotal + safeNum) * 100) / 100;
+      return {
+        expense,
+        displayName: getExpenseDisplayName(expense),
+        runningTotalStr: String(runningTotal),
+      };
+    });
+  })();
+
+  const grandTotalExpense = expenseTableRows.reduce((sum, row) => {
+    const num = Number(row.expense.amount.trim());
+    return Number.isFinite(num) ? Math.round((sum + num) * 100) / 100 : sum;
+  }, 0);
+
+  const activePopupExpenseIndex = editingExpenseId
+    ? expenses.findIndex((exp) => exp.id === editingExpenseId)
+    : -1;
+  const activePopupExpense =
+    activePopupExpenseIndex >= 0 ? expenses[activePopupExpenseIndex] : null;
+
+  const handleDownloadTotalExpensesExcel = () => {
+    const headers = ['#', 'Date', 'Expense Name', 'Expense Per Field', 'Total Expense'];
+    const rows = expenseTableRows.map((row, index) => [
+      String(index + 1),
+      formatExcelCell(row.expense.date),
+      row.displayName,
+      formatTakaCell(row.expense.amount),
+      formatTakaCell(row.runningTotalStr),
+    ]);
+    rows.push(['', '', 'Grand Total', '', formatTakaCell(String(grandTotalExpense))]);
+    downloadExcelTable('Total_Expenses', 'Total Expense', headers, rows);
+  };
+
+  const renderAnalyticsContent = () => (
+    <>
+      <div className="analytics-cards-grid">
+        <article className="analytics-metric-card analytics-card-purchased">
+          <div className="analytics-card-top">
+            <span className="analytics-card-label">Total Cost of Products Purchased</span>
+            <div className="analytics-card-icon" aria-hidden="true">
+              <ShoppingCart />
+            </div>
+          </div>
+          <div className="analytics-card-value">{formatAnalyticsCurrency(totalPurchasedCost)}</div>
+          <div className="analytics-card-bar" aria-hidden="true" />
+        </article>
+
+        <article className="analytics-metric-card analytics-card-sold">
+          <div className="analytics-card-top">
+            <span className="analytics-card-label">Total Cost of Products Sold</span>
+            <div className="analytics-card-icon" aria-hidden="true">
+              <ShoppingBag />
+            </div>
+          </div>
+          <div className="analytics-card-value">{formatAnalyticsCurrency(totalSoldCost)}</div>
+          <div className="analytics-card-bar" aria-hidden="true" />
+        </article>
+
+        <article className="analytics-metric-card analytics-card-expense">
+          <div className="analytics-card-top">
+            <span className="analytics-card-label">Total Expense</span>
+            <div className="analytics-card-icon" aria-hidden="true">
+              <Wallet />
+            </div>
+          </div>
+          <div className="analytics-card-value">{formatAnalyticsCurrency(totalExpenseCost)}</div>
+          <div className="analytics-status-caption">Electricity Bill, Staff Salary &amp; Others</div>
+        </article>
+
+        <article className="analytics-metric-card analytics-card-expenditure">
+          <div className="analytics-card-top">
+            <span className="analytics-card-label">Total Expenditure</span>
+            <div className="analytics-card-icon" aria-hidden="true">
+              <Receipt />
+            </div>
+          </div>
+          <div className="analytics-card-value">{formatAnalyticsCurrency(totalExpenditure)}</div>
+          <div className="analytics-status-caption">
+            Products Purchased + Total Expense
+          </div>
+        </article>
+
+        <article
+          className={`analytics-metric-card analytics-card-status analytics-status-${companyFinancialStatus}`}
+        >
+          <div className="analytics-card-top">
+            <div className="analytics-status-heading">
+              <span className="analytics-card-label">Company Profit / Loss</span>
+              <span className={`analytics-status-badge analytics-badge-${companyFinancialStatus}`}>
+                {companyFinancialStatus === 'profit'
+                  ? 'In Profit'
+                  : companyFinancialStatus === 'loss'
+                    ? 'In Loss'
+                    : 'Break-Even'}
+              </span>
+            </div>
+            <div
+              className={`analytics-card-icon analytics-icon-${companyFinancialStatus}`}
+              aria-hidden="true"
+            >
+              {companyFinancialStatus === 'loss' ? <TrendingDown /> : <TrendingUp />}
+            </div>
+          </div>
+          <div className={`analytics-card-value analytics-value-${companyFinancialStatus}`}>
+            {companyFinancialStatus === 'profit'
+              ? `+${formatAnalyticsCurrency(companyNetProfitOrLoss)}`
+              : companyFinancialStatus === 'loss'
+                ? `-${formatAnalyticsCurrency(Math.abs(companyNetProfitOrLoss))}`
+                : formatAnalyticsCurrency(0)}
+          </div>
+          <div className="analytics-status-caption">
+            {companyFinancialStatus === 'profit'
+              ? 'Currently in Profit (Sold exceeds Purchased)'
+              : companyFinancialStatus === 'loss'
+                ? 'Currently in Loss (Purchased exceeds Sold)'
+                : 'Currently at Break-Even (Purchased equals Sold)'}
+          </div>
+        </article>
+      </div>
+
+      <section className="analytics-daily-panel">
+        <div className="analytics-daily-header">
+          <div>
+            <h2 className="analytics-daily-title">Everyday Purchase &amp; Selling Analysis</h2>
+            <p className="analytics-daily-subtitle">
+              Compare daily purchases and sales — click any day to inspect its products.
+            </p>
+          </div>
+
+          <div className="analytics-controls-group">
+            <div className="analytics-pill-group" role="group" aria-label="Date range">
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsRange === '7d' ? 'active' : ''}`}
+                onClick={() => setAnalyticsRange('7d')}
+              >
+                7D
+              </button>
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsRange === '30d' ? 'active' : ''}`}
+                onClick={() => setAnalyticsRange('30d')}
+              >
+                30D
+              </button>
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsRange === 'all' ? 'active' : ''}`}
+                onClick={() => setAnalyticsRange('all')}
+              >
+                All Days
+              </button>
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsRange === 'date' ? 'active' : ''}`}
+                onClick={() => {
+                  setAnalyticsRange('date');
+                  setSelectedAnalyticsDate(analyticsSpecificDate);
+                }}
+              >
+                Date
+              </button>
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsRange === 'month' ? 'active' : ''}`}
+                onClick={() => {
+                  setAnalyticsRange('month');
+                  setSelectedAnalyticsDate(null);
+                }}
+              >
+                Month
+              </button>
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsRange === 'year' ? 'active' : ''}`}
+                onClick={() => {
+                  setAnalyticsRange('year');
+                  setSelectedAnalyticsDate(null);
+                }}
+              >
+                Year
+              </button>
+            </div>
+
+            <div className="analytics-pill-group" role="group" aria-label="Chart metric">
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsMetric === 'amount' ? 'active' : ''}`}
+                onClick={() => setAnalyticsMetric('amount')}
+              >
+                Amount (৳)
+              </button>
+              <button
+                type="button"
+                className={`analytics-pill-btn ${analyticsMetric === 'quantity' ? 'active' : ''}`}
+                onClick={() => setAnalyticsMetric('quantity')}
+              >
+                Quantity
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {(analyticsRange === 'date' ||
+          analyticsRange === 'month' ||
+          analyticsRange === 'year') && (
+          <div className="analytics-picker-row">
+            {analyticsRange === 'date' && (
+              <label className="analytics-picker-field">
+                <span>Select Specific Date</span>
+                <input
+                  type="date"
+                  className="analytics-picker-input"
+                  value={analyticsSpecificDate}
+                  onChange={(e) => {
+                    setAnalyticsSpecificDate(e.target.value);
+                    setSelectedAnalyticsDate(e.target.value || null);
+                  }}
+                />
+              </label>
+            )}
+
+            {analyticsRange === 'month' && (
+              <label className="analytics-picker-field">
+                <span>Select Specific Month</span>
+                <input
+                  type="month"
+                  className="analytics-picker-input"
+                  value={analyticsSpecificMonth}
+                  onChange={(e) => {
+                    setAnalyticsSpecificMonth(e.target.value);
+                    setSelectedAnalyticsDate(null);
+                  }}
+                />
+              </label>
+            )}
+
+            {analyticsRange === 'year' && (
+              <div className="analytics-year-controls">
+                <label className="analytics-picker-field">
+                  <span>Select Year</span>
+                  <select
+                    className="analytics-picker-input"
+                    value={analyticsSpecificYear}
+                    onChange={(e) => {
+                      setAnalyticsSpecificYear(e.target.value);
+                      setSelectedAnalyticsDate(null);
+                    }}
+                  >
+                    {availableAnalyticsYears.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="analytics-picker-field">
+                  <span>Or Type Any Year</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    className="analytics-picker-input analytics-year-input"
+                    value={analyticsSpecificYear}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^0-9]/g, '').slice(0, 4);
+                      setAnalyticsSpecificYear(cleaned);
+                      setSelectedAnalyticsDate(null);
+                    }}
+                    placeholder="YYYY"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="analytics-period-summary">
+              <div>
+                <span>Period Purchased:</span>{' '}
+                <strong>
+                  {formatAnalyticsCurrency(filteredPeriodPurchasedCost)} (
+                  {filteredPeriodPurchasedQty} units)
+                </strong>
+              </div>
+              <div>
+                <span>Period Sold:</span>{' '}
+                <strong className="analytics-sold-cell">
+                  {formatAnalyticsCurrency(filteredPeriodSoldCost)} ({filteredPeriodSoldQty} units)
+                </strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {filteredDailyAnalytics.length === 0 ? (
+          <div className="analytics-empty-state">
+            No purchase or selling records found for the selected period.
+          </div>
+        ) : (
+          <>
+            <div className="analytics-legend">
+              <div className="analytics-legend-item">
+                <span
+                  className="analytics-legend-swatch analytics-swatch-purchased"
+                  aria-hidden="true"
+                />
+                <span>Purchased</span>
+              </div>
+              <div className="analytics-legend-item">
+                <span
+                  className="analytics-legend-swatch analytics-swatch-sold"
+                  aria-hidden="true"
+                />
+                <span>Sold</span>
+              </div>
+            </div>
+
+            <div className="analytics-chart-scroll">
+              <div className="analytics-bar-chart">
+                {chartDailyAnalytics.map((day) => {
+                  const pVal = analyticsMetric === 'amount' ? day.purchasedCost : day.purchasedQty;
+                  const sVal = analyticsMetric === 'amount' ? day.soldCost : day.soldQty;
+                  const pPct = pVal > 0 ? Math.max(6, (pVal / maxDailyChartValue) * 100) : 0;
+                  const sPct = sVal > 0 ? Math.max(6, (sVal / maxDailyChartValue) * 100) : 0;
+                  const isSelected = selectedAnalyticsDate === day.date;
+                  const pLabel =
+                    analyticsMetric === 'amount'
+                      ? formatAnalyticsCurrency(day.purchasedCost)
+                      : `${day.purchasedQty} units`;
+                  const sLabel =
+                    analyticsMetric === 'amount'
+                      ? formatAnalyticsCurrency(day.soldCost)
+                      : `${day.soldQty} units`;
+
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      className={`analytics-bar-col ${isSelected ? 'selected' : ''}`}
+                      onClick={() =>
+                        setSelectedAnalyticsDate((prev) => (prev === day.date ? null : day.date))
+                      }
+                      title={`${day.date} — Purchased: ${pLabel} | Sold: ${sLabel}`}
+                    >
+                      <div className="analytics-bar-track">
+                        <div className="analytics-bar-pair">
+                          <div
+                            className="analytics-bar analytics-bar-purchased"
+                            style={{ height: `${pPct}%` }}
+                          />
+                          <div
+                            className="analytics-bar analytics-bar-sold"
+                            style={{ height: `${sPct}%` }}
+                          />
+                        </div>
+                      </div>
+                      <span className="analytics-bar-label">{formatShortDayLabel(day.date)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="analytics-table-wrap">
+              <table className="analytics-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Purchased Qty</th>
+                    <th>Purchased Cost</th>
+                    <th>Sold Qty</th>
+                    <th>Sold Cost</th>
+                    <th>Net (Sold − Purchased)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredDailyAnalytics.map((day) => {
+                    const isSelected = selectedAnalyticsDate === day.date;
+                    const netSign = day.netDiff > 0 ? '+' : day.netDiff < 0 ? '-' : '';
+                    return (
+                      <tr
+                        key={day.date}
+                        className={`analytics-table-row ${isSelected ? 'selected' : ''}`}
+                        tabIndex={0}
+                        onClick={() =>
+                          setSelectedAnalyticsDate((prev) => (prev === day.date ? null : day.date))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedAnalyticsDate((prev) =>
+                              prev === day.date ? null : day.date
+                            );
+                          }
+                        }}
+                      >
+                        <td>
+                          <strong>{day.date}</strong>
+                        </td>
+                        <td>{day.purchasedQty}</td>
+                        <td>{formatAnalyticsCurrency(day.purchasedCost)}</td>
+                        <td>{day.soldQty}</td>
+                        <td className="analytics-sold-cell">
+                          {formatAnalyticsCurrency(day.soldCost)}
+                        </td>
+                        <td
+                          className={
+                            day.netDiff >= 0 ? 'analytics-net-positive' : 'analytics-net-negative'
+                          }
+                        >
+                          {netSign}
+                          {formatAnalyticsCurrency(Math.abs(day.netDiff))}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {activeAnalyticsDayRecord && (
+              <div className="analytics-day-detail">
+                <div className="analytics-day-detail-header">
+                  <h3>Activity on {activeAnalyticsDayRecord.date}</h3>
+                  <button
+                    type="button"
+                    className="analytics-detail-close"
+                    onClick={() => setSelectedAnalyticsDate(null)}
+                    aria-label="Close day breakdown"
+                  >
+                    <X />
+                  </button>
+                </div>
+
+                <div className="analytics-day-detail-grid">
+                  <div className="analytics-day-box">
+                    <h4>
+                      Purchased ({activeAnalyticsDayRecord.purchaseItems.length}{' '}
+                      {activeAnalyticsDayRecord.purchaseItems.length === 1 ? 'entry' : 'entries'})
+                    </h4>
+                    {activeAnalyticsDayRecord.purchaseItems.length === 0 ? (
+                      <div className="analytics-day-empty">No purchases on this date.</div>
+                    ) : (
+                      <ul className="analytics-day-list">
+                        {activeAnalyticsDayRecord.purchaseItems.map((item) => (
+                          <li key={item.id} className="analytics-day-list-item">
+                            <div>
+                              <strong>{item.productName}</strong>
+                              <span>
+                                {item.size !== '-' || item.color !== '-'
+                                  ? ` (${[item.size, item.color]
+                                      .filter((v) => v && v !== '-')
+                                      .join(' / ')})`
+                                  : ''}
+                                {' · '}Dealer: {item.dealerName}
+                              </span>
+                            </div>
+                            <div className="analytics-day-list-val">
+                              <span>Qty {item.quantity}</span>
+                              <strong>{formatAnalyticsCurrency(item.cost)}</strong>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="analytics-day-box">
+                    <h4>
+                      Sold ({activeAnalyticsDayRecord.sellItems.length}{' '}
+                      {activeAnalyticsDayRecord.sellItems.length === 1 ? 'entry' : 'entries'})
+                    </h4>
+                    {activeAnalyticsDayRecord.sellItems.length === 0 ? (
+                      <div className="analytics-day-empty">No sales on this date.</div>
+                    ) : (
+                      <ul className="analytics-day-list">
+                        {activeAnalyticsDayRecord.sellItems.map((item) => (
+                          <li key={item.id} className="analytics-day-list-item">
+                            <div>
+                              <strong>{item.productName}</strong>
+                              <span>
+                                {' '}
+                                ({item.invoiceNumber}) · Client: {item.clientName}
+                              </span>
+                            </div>
+                            <div className="analytics-day-list-val analytics-sold-cell">
+                              <span>Qty {item.quantity}</span>
+                              <strong>{formatAnalyticsCurrency(item.amount)}</strong>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </>
+  );
 
   if (!isAuthenticated) {
     return (
@@ -3093,6 +6174,42 @@ export default function App() {
             <ShoppingCart />
             <span>Purchase</span>
           </button>
+
+          <button
+            type="button"
+            className={`nav-btn ${activePage === 'sell' ? 'active' : ''}`}
+            onClick={() => {
+              handleOpenSell();
+              setMobileNavOpen(false);
+            }}
+          >
+            <ShoppingBag />
+            <span>Sell</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-btn ${activePage === 'stock' ? 'active' : ''}`}
+            onClick={() => {
+              handleOpenStock();
+              setMobileNavOpen(false);
+            }}
+          >
+            <Layers />
+            <span>Stock</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-btn ${activePage === 'expenses' ? 'active' : ''}`}
+            onClick={() => {
+              handleOpenExpenses();
+              setMobileNavOpen(false);
+            }}
+          >
+            <Wallet />
+            <span>Expenses</span>
+          </button>
         </div>
 
         <div className="sidebar-footer">
@@ -3110,14 +6227,14 @@ export default function App() {
 
           <button
             type="button"
-            className="footer-btn signout-btn"
+            className={`footer-btn ${activePage === 'settings' ? 'active' : ''}`}
             onClick={() => {
+              handleOpenSettings();
               setMobileNavOpen(false);
-              handleSignOut();
             }}
           >
-            <LogOut />
-            <span>Sign Out</span>
+            <Settings />
+            <span>Settings</span>
           </button>
 
           <div className="toggle-row">
@@ -3144,19 +6261,161 @@ export default function App() {
 
           <button
             type="button"
-            className={`footer-btn ${activePage === 'settings' ? 'active' : ''}`}
+            className="footer-btn signout-btn"
             onClick={() => {
-              handleOpenSettings();
               setMobileNavOpen(false);
+              handleSignOut();
             }}
           >
-            <Settings />
-            <span>Settings</span>
+            <LogOut />
+            <span>Sign Out</span>
           </button>
         </div>
       </nav>
 
       <main className="main-content">
+        {activePage === 'home' && (
+          <div className="home-hud-page">
+            <div
+              className={`home-hud-card hud-status-${companyFinancialStatus}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => setHomeAnalyticsPopupOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setHomeAnalyticsPopupOpen(true);
+                }
+              }}
+              aria-label="Open full Company Profit and Loss analytics"
+            >
+              <span className="hud-corner hud-corner-tl" aria-hidden="true" />
+              <span className="hud-corner hud-corner-tr" aria-hidden="true" />
+              <span className="hud-corner hud-corner-bl" aria-hidden="true" />
+              <span className="hud-corner hud-corner-br" aria-hidden="true" />
+              <div className="home-hud-grid-bg" aria-hidden="true" />
+              <div className="home-hud-glow" aria-hidden="true" />
+
+              <div className="home-hud-topbar">
+                <div className="home-hud-telemetry">
+                  <span className="home-hud-pulse-dot" aria-hidden="true" />
+                  <span>AXELON FINANCIAL CORE // LIVE</span>
+                </div>
+                <span className={`home-hud-status-pill hud-pill-${companyFinancialStatus}`}>
+                  {companyFinancialStatus === 'profit'
+                    ? 'IN PROFIT'
+                    : companyFinancialStatus === 'loss'
+                      ? 'IN LOSS'
+                      : 'BREAK-EVEN'}
+                </span>
+              </div>
+
+              <div className="home-hud-body">
+                <div className="home-hud-primary">
+                  <span className="home-hud-eyebrow">Company Profit / Loss</span>
+                  <div className={`home-hud-amount hud-amount-${companyFinancialStatus}`}>
+                    {companyFinancialStatus === 'profit'
+                      ? `+${formatAnalyticsCurrency(companyNetProfitOrLoss)}`
+                      : companyFinancialStatus === 'loss'
+                        ? `-${formatAnalyticsCurrency(Math.abs(companyNetProfitOrLoss))}`
+                        : formatAnalyticsCurrency(0)}
+                  </div>
+                  <p className="home-hud-caption">
+                    {companyFinancialStatus === 'profit'
+                      ? 'Revenue has surpassed total purchase cost — your business is operating in profit.'
+                      : companyFinancialStatus === 'loss'
+                        ? 'Total purchase cost currently exceeds sales revenue — operating in net deficit.'
+                        : 'Total sales revenue and total purchase cost are evenly balanced.'}
+                  </p>
+                </div>
+
+                <div className="home-hud-gauge" aria-hidden="true">
+                  <svg viewBox="0 0 140 140" className="hud-ring-svg">
+                    <defs>
+                      <linearGradient id="hudRingProfit" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#3cb371" />
+                        <stop offset="100%" stopColor="#38bdf8" />
+                      </linearGradient>
+                      <linearGradient id="hudRingLoss" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#ef4444" />
+                        <stop offset="100%" stopColor="#b91c3c" />
+                      </linearGradient>
+                      <linearGradient id="hudRingEven" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#60a5fa" />
+                        <stop offset="100%" stopColor="#3cb371" />
+                      </linearGradient>
+                    </defs>
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r={hudGaugeRadius}
+                      className="hud-ring-track"
+                    />
+                    <circle
+                      cx="70"
+                      cy="70"
+                      r={hudGaugeRadius}
+                      className="hud-ring-progress"
+                      stroke={
+                        companyFinancialStatus === 'profit'
+                          ? 'url(#hudRingProfit)'
+                          : companyFinancialStatus === 'loss'
+                            ? 'url(#hudRingLoss)'
+                            : 'url(#hudRingEven)'
+                      }
+                      strokeDasharray={hudGaugeCircumference}
+                      strokeDashoffset={hudGaugeOffset}
+                    />
+                  </svg>
+                  <div className="hud-ring-center">
+                    <span className="hud-ring-percent">{companyRecoveryPercent}%</span>
+                    <span className="hud-ring-sub">Recovered</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="home-hud-metrics-strip">
+                <div className="home-hud-chip">
+                  <span>Total Purchased</span>
+                  <strong>{formatAnalyticsCurrency(totalPurchasedCost)}</strong>
+                </div>
+                <div className="home-hud-chip">
+                  <span>Total Sold</span>
+                  <strong className="analytics-sold-cell">
+                    {formatAnalyticsCurrency(totalSoldCost)}
+                  </strong>
+                </div>
+                <div className="home-hud-chip">
+                  <span>Active Days</span>
+                  <strong>{allDailyAnalytics.length}</strong>
+                </div>
+              </div>
+
+              <div className="home-hud-footer">
+                <span className="home-hud-cta">
+                  <BarChart3 />
+                  <span>Click to inspect full analytics breakdown</span>
+                </span>
+                <span className="home-hud-cta-badge">OPEN ANALYTICS ↗</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activePage === 'analytics' && (
+          <div className="analytics-page">
+            <div className="analytics-shell">
+              <div className="analytics-header">
+                <div className="analytics-title-wrap">
+                  <span className="analytics-accent-dot" aria-hidden="true" />
+                  <h1 className="analytics-heading">Analytics</h1>
+                </div>
+              </div>
+              {renderAnalyticsContent()}
+            </div>
+          </div>
+        )}
+
         {activePage === 'products' && (
           <div className="settings-page">
             <div className="settings-tabs">
@@ -3251,8 +6510,16 @@ export default function App() {
                     <div className="search-empty">No products purchased yet.</div>
                   ) : (
                     <div className="excel-table-card">
-                      <div className="excel-table-hint">
-                        Click any product row to add, edit, or delete values.
+                      <div className="excel-table-hint excel-table-hint-row">
+                        <span>Click any product row to add, edit, or delete values.</span>
+                        <button
+                          type="button"
+                          className="excel-download-btn"
+                          onClick={handleDownloadAllProductsExcel}
+                        >
+                          <Download />
+                          <span>Download Excel</span>
+                        </button>
                       </div>
                       <div className="excel-table-wrap">
                         <table className="excel-table">
@@ -4506,7 +7773,25 @@ export default function App() {
                 }}
               >
                 <Receipt />
-                <span>Invoices</span>
+                <span>Purchase Invoices</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activePurchaseTab === 'size' ? 'active' : ''}`}
+                onClick={handleOpenSizeTab}
+              >
+                <Ruler />
+                <span>Size</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activePurchaseTab === 'color' ? 'active' : ''}`}
+                onClick={handleOpenColorTab}
+              >
+                <Palette />
+                <span>Color</span>
               </button>
             </div>
 
@@ -4671,7 +7956,17 @@ export default function App() {
                     <h3 className="purchase-subsection-title">Product Information</h3>
                   </div>
 
-                  {purchaseProductEntries.map((entry, entryIndex) => (
+                  {purchaseProductEntries.map((entry, entryIndex) => {
+                    const earlierDuplicateIndex = purchaseProductEntries.findIndex(
+                      (other, otherIdx) =>
+                        otherIdx < entryIndex && isSamePurchaseProductEntry(other, entry)
+                    );
+                    const liveDuplicateWarning =
+                      earlierDuplicateIndex !== -1
+                        ? `Duplicate product: already added as Product ${earlierDuplicateIndex + 1} in this Purchase Form. Remove this duplicate or increase the quantity on Product ${earlierDuplicateIndex + 1}.`
+                        : '';
+
+                    return (
                     <div key={entry.entryId} className="purchase-product-block">
                       <div className="purchase-subsection-header">
                         <span className="purchase-product-badge">
@@ -4708,7 +8003,9 @@ export default function App() {
                         </div>
                       </div>
 
-                      {entry.error && <div className="auth-error">{entry.error}</div>}
+                      {(entry.error || liveDuplicateWarning) && (
+                        <div className="auth-error">{entry.error || liveDuplicateWarning}</div>
+                      )}
                       {entry.message && <div className="save-success">{entry.message}</div>}
 
                       <div className="discount-row">
@@ -4726,14 +8023,31 @@ export default function App() {
                                 ? 'Enter new (or select saved product)'
                                 : 'No saved products yet'}
                             </option>
-                            {products.map((product) => (
-                              <option key={product.id} value={product.id}>
-                                {product.productName}
-                                {product.size || product.color
-                                  ? ` — ${[product.size, product.color].filter(Boolean).join(' / ')}`
-                                  : ''}
-                              </option>
-                            ))}
+                            {products.map((product) => {
+                              const alreadyAdded = purchaseProductEntries.some(
+                                (other) =>
+                                  other.entryId !== entry.entryId &&
+                                  isSamePurchaseProductEntry(other, {
+                                    productId: product.id,
+                                    productName: product.productName,
+                                    size: product.size,
+                                    color: product.color,
+                                  })
+                              );
+                              return (
+                                <option
+                                  key={product.id}
+                                  value={product.id}
+                                  disabled={alreadyAdded}
+                                >
+                                  {product.productName}
+                                  {product.size || product.color
+                                    ? ` — ${[product.size, product.color].filter(Boolean).join(' / ')}`
+                                    : ''}
+                                  {alreadyAdded ? ' (Already added)' : ''}
+                                </option>
+                              );
+                            })}
                           </select>
                         </label>
 
@@ -4751,15 +8065,32 @@ export default function App() {
                                 ? 'Select from To be Purchased List'
                                 : 'No required products yet'}
                             </option>
-                            {toBePurchasedItems.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.productName}
-                                {item.size || item.color
-                                  ? ` — ${[item.size, item.color].filter(Boolean).join(' / ')}`
-                                  : ''}
-                                {item.status === 'purchased' ? ' (Purchased)' : ''}
-                              </option>
-                            ))}
+                            {toBePurchasedItems.map((item) => {
+                              const alreadyAdded = purchaseProductEntries.some(
+                                (other) =>
+                                  other.entryId !== entry.entryId &&
+                                  isSamePurchaseProductEntry(other, {
+                                    requiredProductId: item.id,
+                                    productName: item.productName,
+                                    size: item.size,
+                                    color: item.color,
+                                  })
+                              );
+                              return (
+                                <option
+                                  key={item.id}
+                                  value={item.id}
+                                  disabled={alreadyAdded}
+                                >
+                                  {item.productName}
+                                  {item.size || item.color
+                                    ? ` — ${[item.size, item.color].filter(Boolean).join(' / ')}`
+                                    : ''}
+                                  {item.status === 'purchased' ? ' (Purchased)' : ''}
+                                  {alreadyAdded ? ' (Already added)' : ''}
+                                </option>
+                              );
+                            })}
                           </select>
                         </label>
                       </div>
@@ -4781,31 +8112,181 @@ export default function App() {
                         />
                       </label>
 
-                      <label className="auth-field">
+                      <div className="auth-field">
                         <span>Size *</span>
-                        <input
-                          type="text"
-                          value={entry.size}
-                          onChange={(e) =>
-                            handleUpdatePurchaseProductField(entry.entryId, 'size', e.target.value)
-                          }
-                          placeholder="Enter size"
-                          required
-                        />
-                      </label>
+                        <div className="multi-select-box">
+                          <div className="multi-chips-row">
+                            {parseMultiTokens(entry.size).length === 0 ? (
+                              <span className="multi-chips-empty">
+                                No size selected — pick from dropdown or add new below
+                              </span>
+                            ) : (
+                              parseMultiTokens(entry.size).map((token) => (
+                                <span key={token} className="multi-chip">
+                                  <span>{token}</span>
+                                  <button
+                                    type="button"
+                                    className="multi-chip-remove"
+                                    onClick={() =>
+                                      handleRemoveEntryToken(entry.entryId, 'size', token)
+                                    }
+                                    aria-label={`Remove size ${token}`}
+                                  >
+                                    <X />
+                                  </button>
+                                </span>
+                              ))
+                            )}
+                          </div>
+                          <div className="multi-controls-row">
+                            <select
+                              className="auth-select"
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  handleAddEntryToken(entry.entryId, 'size', e.target.value);
+                                }
+                              }}
+                              aria-label="Select size"
+                            >
+                              <option value="">
+                                {sizes.length > 0
+                                  ? 'Select size (can add multiple)'
+                                  : 'No saved sizes yet — add below or in Size tab'}
+                              </option>
+                              {sizes.map((sizeOpt) => {
+                                const alreadyPicked = parseMultiTokens(entry.size).some(
+                                  (t) => t.toLowerCase() === sizeOpt.toLowerCase()
+                                );
+                                return (
+                                  <option key={sizeOpt} value={sizeOpt} disabled={alreadyPicked}>
+                                    {sizeOpt}
+                                    {alreadyPicked ? ' (Selected)' : ''}
+                                  </option>
+                                );
+                              })}
+                              <option value="-">- (No size)</option>
+                            </select>
+                            <div className="multi-quick-add">
+                              <input
+                                type="text"
+                                className="field-input"
+                                value={quickSizeInputs[entry.entryId] ?? ''}
+                                onChange={(e) =>
+                                  setQuickSizeInputs((prev) => ({
+                                    ...prev,
+                                    [entry.entryId]: e.target.value,
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleQuickAddSizeFromPurchase(entry.entryId);
+                                  }
+                                }}
+                                placeholder="Add new size..."
+                                aria-label="Add new size"
+                              />
+                              <button
+                                type="button"
+                                className="product-action-btn"
+                                onClick={() => handleQuickAddSizeFromPurchase(entry.entryId)}
+                              >
+                                <Plus />
+                                <span>Add</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
 
-                      <label className="auth-field">
+                      <div className="auth-field">
                         <span>Color *</span>
-                        <input
-                          type="text"
-                          value={entry.color}
-                          onChange={(e) =>
-                            handleUpdatePurchaseProductField(entry.entryId, 'color', e.target.value)
-                          }
-                          placeholder="Enter color"
-                          required
-                        />
-                      </label>
+                        <div className="multi-select-box">
+                          <div className="multi-chips-row">
+                            {parseMultiTokens(entry.color).length === 0 ? (
+                              <span className="multi-chips-empty">
+                                No color selected — pick from dropdown or add new below
+                              </span>
+                            ) : (
+                              parseMultiTokens(entry.color).map((token) => (
+                                <span key={token} className="multi-chip">
+                                  <span>{token}</span>
+                                  <button
+                                    type="button"
+                                    className="multi-chip-remove"
+                                    onClick={() =>
+                                      handleRemoveEntryToken(entry.entryId, 'color', token)
+                                    }
+                                    aria-label={`Remove color ${token}`}
+                                  >
+                                    <X />
+                                  </button>
+                                </span>
+                              ))
+                            )}
+                          </div>
+                          <div className="multi-controls-row">
+                            <select
+                              className="auth-select"
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  handleAddEntryToken(entry.entryId, 'color', e.target.value);
+                                }
+                              }}
+                              aria-label="Select color"
+                            >
+                              <option value="">
+                                {colors.length > 0
+                                  ? 'Select color (can add multiple)'
+                                  : 'No saved colors yet — add below or in Color tab'}
+                              </option>
+                              {colors.map((colorOpt) => {
+                                const alreadyPicked = parseMultiTokens(entry.color).some(
+                                  (t) => t.toLowerCase() === colorOpt.toLowerCase()
+                                );
+                                return (
+                                  <option key={colorOpt} value={colorOpt} disabled={alreadyPicked}>
+                                    {colorOpt}
+                                    {alreadyPicked ? ' (Selected)' : ''}
+                                  </option>
+                                );
+                              })}
+                              <option value="-">- (No color)</option>
+                            </select>
+                            <div className="multi-quick-add">
+                              <input
+                                type="text"
+                                className="field-input"
+                                value={quickColorInputs[entry.entryId] ?? ''}
+                                onChange={(e) =>
+                                  setQuickColorInputs((prev) => ({
+                                    ...prev,
+                                    [entry.entryId]: e.target.value,
+                                  }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleQuickAddColorFromPurchase(entry.entryId);
+                                  }
+                                }}
+                                placeholder="Add new color..."
+                                aria-label="Add new color"
+                              />
+                              <button
+                                type="button"
+                                className="product-action-btn"
+                                onClick={() => handleQuickAddColorFromPurchase(entry.entryId)}
+                              >
+                                <Plus />
+                                <span>Add</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
 
                       <label className="auth-field">
                         <span>Purchase Price *</span>
@@ -4923,7 +8404,8 @@ export default function App() {
                         <span>Add Field</span>
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
 
                   <button
                     type="button"
@@ -5695,11 +9177,19 @@ export default function App() {
 
                 <div className="manage-list-col manage-list-col-full">
                   {invoices.length === 0 ? (
-                    <div className="search-empty">No invoices saved yet.</div>
+                    <div className="search-empty">No purchase invoices saved yet.</div>
                   ) : (
                     <div className="excel-table-card">
-                      <div className="excel-table-hint">
-                        Click any invoice row to view, print, download, or delete.
+                      <div className="excel-table-hint excel-table-hint-row">
+                        <span>Click any invoice row to view, print, download, or delete.</span>
+                        <button
+                          type="button"
+                          className="excel-download-btn"
+                          onClick={handleDownloadPurchaseInvoicesExcel}
+                        >
+                          <Download />
+                          <span>Download Excel</span>
+                        </button>
                       </div>
                       <div className="excel-table-wrap">
                         <table className="excel-table">
@@ -5765,6 +9255,336 @@ export default function App() {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {activePurchaseTab === 'size' && (
+              <div className="chart-manage-container">
+                <div className="horizontal-actions-row">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${sizeAction === 'add' ? 'active' : ''}`}
+                    onClick={() => {
+                      setSizeAction((prev) => (prev === 'add' ? null : 'add'));
+                      setEditingSizeIndex(null);
+                      setSizeError('');
+                      setSizeMessage('');
+                    }}
+                  >
+                    <Plus />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${sizeAction === 'edit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setSizeAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingSizeIndex(null);
+                      setSizeError('');
+                      setSizeMessage('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      sizeAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setSizeAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingSizeIndex(null);
+                      setSizeError('');
+                      setSizeMessage('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                {sizeError && <div className="auth-error">{sizeError}</div>}
+                {sizeMessage && <div className="save-success">{sizeMessage}</div>}
+
+                {sizeAction === 'add' && (
+                  <form className="manage-add-form" onSubmit={handleAddSize}>
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={newSizeInput}
+                      onChange={(e) => {
+                        setNewSizeInput(e.target.value);
+                        setSizeError('');
+                        setSizeMessage('');
+                      }}
+                      placeholder="Enter size (e.g. S, M, L, XL, 1mm, 42)"
+                      required
+                    />
+                    <button type="submit" className="product-save-btn">
+                      Add Size
+                    </button>
+                  </form>
+                )}
+
+                {sizes.length === 0 ? (
+                  <div className="search-empty">No sizes added yet.</div>
+                ) : (
+                  <div className="excel-table-card">
+                    <div className="excel-table-hint">Size Chart ({sizes.length} saved)</div>
+                    <div className="excel-table-wrap">
+                      <table className="excel-table">
+                        <thead>
+                          <tr>
+                            <th className="excel-col-num">#</th>
+                            <th>Size</th>
+                            {(sizeAction === 'edit' || sizeAction === 'delete') && (
+                              <th className="excel-col-action">Action</th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sizes.map((size, index) => (
+                            <tr key={`${size}-${index}`}>
+                              <td className="excel-col-num">{index + 1}</td>
+                              <td>
+                                {sizeAction === 'edit' && editingSizeIndex === index ? (
+                                  <form
+                                    className="manage-inline-edit"
+                                    onSubmit={(e) => handleSaveEditSize(e, index)}
+                                  >
+                                    <input
+                                      type="text"
+                                      className="field-input"
+                                      value={editingSizeValue}
+                                      onChange={(e) => {
+                                        setEditingSizeValue(e.target.value);
+                                        setSizeError('');
+                                      }}
+                                      required
+                                    />
+                                    <button type="submit" className="product-save-btn">
+                                      Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="product-cancel-btn"
+                                      onClick={() => {
+                                        setEditingSizeIndex(null);
+                                        setEditingSizeValue('');
+                                        setSizeError('');
+                                      }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </form>
+                                ) : (
+                                  size
+                                )}
+                              </td>
+                              {sizeAction === 'edit' && (
+                                <td className="excel-col-action">
+                                  {editingSizeIndex !== index && (
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => {
+                                        setEditingSizeIndex(index);
+                                        setEditingSizeValue(size);
+                                        setSizeError('');
+                                        setSizeMessage('');
+                                      }}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  )}
+                                </td>
+                              )}
+                              {sizeAction === 'delete' && (
+                                <td className="excel-col-action">
+                                  <button
+                                    type="button"
+                                    className="product-action-btn product-delete-btn"
+                                    onClick={() => handleDeleteSize(index)}
+                                  >
+                                    <Trash2 />
+                                    <span>Delete</span>
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activePurchaseTab === 'color' && (
+              <div className="chart-manage-container">
+                <div className="horizontal-actions-row">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${colorAction === 'add' ? 'active' : ''}`}
+                    onClick={() => {
+                      setColorAction((prev) => (prev === 'add' ? null : 'add'));
+                      setEditingColorIndex(null);
+                      setColorError('');
+                      setColorMessage('');
+                    }}
+                  >
+                    <Plus />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${colorAction === 'edit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setColorAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingColorIndex(null);
+                      setColorError('');
+                      setColorMessage('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      colorAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setColorAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingColorIndex(null);
+                      setColorError('');
+                      setColorMessage('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                {colorError && <div className="auth-error">{colorError}</div>}
+                {colorMessage && <div className="save-success">{colorMessage}</div>}
+
+                {colorAction === 'add' && (
+                  <form className="manage-add-form" onSubmit={handleAddColor}>
+                    <input
+                      type="text"
+                      className="field-input"
+                      value={newColorInput}
+                      onChange={(e) => {
+                        setNewColorInput(e.target.value);
+                        setColorError('');
+                        setColorMessage('');
+                      }}
+                      placeholder="Enter color (e.g. Red, Black, Navy Blue)"
+                      required
+                    />
+                    <button type="submit" className="product-save-btn">
+                      Add Color
+                    </button>
+                  </form>
+                )}
+
+                {colors.length === 0 ? (
+                  <div className="search-empty">No colors added yet.</div>
+                ) : (
+                  <div className="excel-table-card">
+                    <div className="excel-table-hint">Color Chart ({colors.length} saved)</div>
+                    <div className="excel-table-wrap">
+                      <table className="excel-table">
+                        <thead>
+                          <tr>
+                            <th className="excel-col-num">#</th>
+                            <th>Color</th>
+                            {(colorAction === 'edit' || colorAction === 'delete') && (
+                              <th className="excel-col-action">Action</th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {colors.map((color, index) => (
+                            <tr key={`${color}-${index}`}>
+                              <td className="excel-col-num">{index + 1}</td>
+                              <td>
+                                {colorAction === 'edit' && editingColorIndex === index ? (
+                                  <form
+                                    className="manage-inline-edit"
+                                    onSubmit={(e) => handleSaveEditColor(e, index)}
+                                  >
+                                    <input
+                                      type="text"
+                                      className="field-input"
+                                      value={editingColorValue}
+                                      onChange={(e) => {
+                                        setEditingColorValue(e.target.value);
+                                        setColorError('');
+                                      }}
+                                      required
+                                    />
+                                    <button type="submit" className="product-save-btn">
+                                      Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="product-cancel-btn"
+                                      onClick={() => {
+                                        setEditingColorIndex(null);
+                                        setEditingColorValue('');
+                                        setColorError('');
+                                      }}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </form>
+                                ) : (
+                                  color
+                                )}
+                              </td>
+                              {colorAction === 'edit' && (
+                                <td className="excel-col-action">
+                                  {editingColorIndex !== index && (
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => {
+                                        setEditingColorIndex(index);
+                                        setEditingColorValue(color);
+                                        setColorError('');
+                                        setColorMessage('');
+                                      }}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  )}
+                                </td>
+                              )}
+                              {colorAction === 'delete' && (
+                                <td className="excel-col-action">
+                                  <button
+                                    type="button"
+                                    className="product-action-btn product-delete-btn"
+                                    onClick={() => handleDeleteColor(index)}
+                                  >
+                                    <Trash2 />
+                                    <span>Delete</span>
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -5910,6 +9730,1932 @@ export default function App() {
                       >
                         <Trash2 />
                         <span>Delete Dealer</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activePage === 'sell' && (
+          <div className="settings-page">
+            <div className="sell-topbar">
+              <div className="settings-tabs">
+                <button
+                  type="button"
+                  className={`settings-tab ${activeSellTab === 'sell-product' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveSellTab('sell-product');
+                    setSellInvoicesAction(null);
+                    setClientAction(null);
+                    setEditingClientId(null);
+                    setSellFormError('');
+                    setSellFormMessage('');
+                  }}
+                >
+                  <ShoppingBag />
+                  <span>Sell Product</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`settings-tab ${activeSellTab === 'sell-invoices' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveSellTab('sell-invoices');
+                    setSellInvoicesAction(null);
+                    setClientAction(null);
+                    setEditingClientId(null);
+                  }}
+                >
+                  <Receipt />
+                  <span>Sell Invoices</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`settings-tab ${activeSellTab === 'clients' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveSellTab('clients');
+                    setSellInvoicesAction(null);
+                    setClientAction(null);
+                    setEditingClientId(null);
+                    setClientTabError('');
+                    setClientTabMessage('');
+                  }}
+                >
+                  <Users />
+                  <span>Clients</span>
+                </button>
+              </div>
+
+              <form className="sell-search-row" onSubmit={handleSellSearchSubmit}>
+                <input
+                  type="text"
+                  className="search-input"
+                  value={sellProductSearchInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSellProductSearchInput(val);
+                    setSellProductSearchQuery(val.trim());
+                  }}
+                  placeholder="Search purchased products by any detail..."
+                  aria-label="Search purchased products"
+                />
+                {sellProductSearchInput && (
+                  <button
+                    type="button"
+                    className="modal-close-btn"
+                    onClick={() => {
+                      setSellProductSearchInput('');
+                      setSellProductSearchQuery('');
+                    }}
+                    aria-label="Clear search"
+                  >
+                    <X />
+                  </button>
+                )}
+                <button type="submit" className="search-btn">
+                  <Search />
+                  <span>Search</span>
+                </button>
+              </form>
+            </div>
+
+            {normalizedSellSearch && (
+              <div className="manage-list-col manage-list-col-full">
+                {sellSearchedProducts.length === 0 ? (
+                  <div className="search-empty">
+                    No purchased products found for &ldquo;{sellProductSearchQuery}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="excel-table-card">
+                    <div className="excel-table-hint">
+                      Search results ({sellSearchedProducts.length}) — click any row to load into
+                      Sell Product form
+                    </div>
+                    <div className="excel-table-wrap">
+                      <table className="excel-table">
+                        <thead>
+                          <tr>
+                            <th className="excel-col-num">#</th>
+                            <th>Product Name</th>
+                            <th>Size</th>
+                            <th>Color</th>
+                            <th>Purchase Price</th>
+                            <th>Selling Price</th>
+                            <th>Qty</th>
+                            <th>Date</th>
+                            <th>Dealer</th>
+                            {productExtraColumns.map((col) => (
+                              <th key={col.key}>{col.label}</th>
+                            ))}
+                            <th className="excel-col-action">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sellSearchedProducts.map((product, index) => (
+                            <tr
+                              key={product.id}
+                              className="excel-row"
+                              onClick={() => {
+                                setActiveSellTab('sell-product');
+                                handleSelectSellProduct(product.id);
+                              }}
+                            >
+                              <td className="excel-col-num">{index + 1}</td>
+                              <td>{formatExcelCell(product.productName)}</td>
+                              <td>{formatExcelCell(product.size)}</td>
+                              <td>{formatExcelCell(product.color)}</td>
+                              <td>{formatTakaCell(product.price)}</td>
+                              <td>{formatTakaCell(product.sellingPrice)}</td>
+                              <td>{formatExcelCell(product.purchaseQuantity)}</td>
+                              <td>{formatExcelCell(product.date)}</td>
+                              <td>{formatExcelCell(product.dealerName)}</td>
+                              {productExtraColumns.map((col) => {
+                                const displayVal = formatExcelCell(
+                                  getProductExtraCellValue(product, col.key)
+                                );
+                                return (
+                                  <td
+                                    key={col.key}
+                                    className={displayVal === '-' ? 'excel-cell-empty' : ''}
+                                  >
+                                    {displayVal}
+                                  </td>
+                                );
+                              })}
+                              <td className="excel-col-action">
+                                <button
+                                  type="button"
+                                  className="product-action-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveSellTab('sell-product');
+                                    handleSelectSellProduct(product.id);
+                                  }}
+                                >
+                                  <ShoppingBag />
+                                  <span>Select</span>
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeSellTab === 'sell-product' && (
+              <section className="account-card product-form-card">
+                <h2 className="account-title">Sell Product</h2>
+
+                <form className="auth-form" onSubmit={handleSubmitSellForm}>
+                  {sellFormError && <div className="auth-error">{sellFormError}</div>}
+                  {sellFormMessage && <div className="save-success">{sellFormMessage}</div>}
+
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Client Information</h3>
+                    {sellClientId && (
+                      <div className="purchase-subsection-actions">
+                        <button
+                          type="button"
+                          className="product-action-btn"
+                          onClick={() => {
+                            handleSelectSellClient('');
+                            setSellClientSearch('');
+                          }}
+                        >
+                          <Plus />
+                          <span>New</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {sellClientError && <div className="auth-error">{sellClientError}</div>}
+
+                  <div className="auth-field">
+                    <span>Select Existing Client (optional)</span>
+                    <div className="searchable-select-stack">
+                      <input
+                        type="text"
+                        value={sellClientSearch}
+                        onChange={(e) => setSellClientSearch(e.target.value)}
+                        placeholder="Search client by phone number, name, or email..."
+                        aria-label="Search existing client"
+                      />
+                      <select
+                        className="auth-select"
+                        value={sellClientId}
+                        onChange={(e) => handleSelectSellClient(e.target.value)}
+                      >
+                        <option value="">
+                          {clients.length === 0
+                            ? 'No saved clients yet — enter details below'
+                            : filteredClientsForSell.length > 0
+                              ? `Create new client (or select from ${filteredClientsForSell.length} matching)`
+                              : 'No matching clients found'}
+                        </option>
+                        {filteredClientsForSell.map((client) => (
+                          <option key={client.id} value={client.id}>
+                            {client.phoneNumber} — {client.clientName}
+                            {client.email && client.email !== '-' ? ` (${client.email})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="auth-field">
+                    <span>Client Name *</span>
+                    <input
+                      type="text"
+                      value={sellClientName}
+                      onChange={(e) => {
+                        setSellClientName(e.target.value);
+                        setSellClientError('');
+                        setSellFormError('');
+                        setSellFormMessage('');
+                      }}
+                      placeholder='Enter client name (or "-" if none)'
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Phone Number *</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={sellClientPhone}
+                      onChange={(e) => {
+                        setSellClientPhone(sanitizeNumericOrHyphen(e.target.value));
+                        setSellClientError('');
+                        setSellFormError('');
+                        setSellFormMessage('');
+                      }}
+                      placeholder='Enter phone number (numbers only, or "-" if none)'
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Email *</span>
+                    <input
+                      type="text"
+                      value={sellClientEmail}
+                      onChange={(e) => {
+                        setSellClientEmail(e.target.value);
+                        setSellClientError('');
+                        setSellFormError('');
+                        setSellFormMessage('');
+                      }}
+                      placeholder='Enter client email (or "-" if none)'
+                      required
+                    />
+                  </label>
+
+                  {sellClientExtraFields.length > 0 && (
+                    <div className="dynamic-fields">
+                      {sellClientExtraFields.map((field, index) => (
+                        <div key={field.id} className="dynamic-field-row">
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.name}
+                            onChange={(e) =>
+                              handleSellClientExtraFieldChange(field.id, 'name', e.target.value)
+                            }
+                            placeholder={`Extra field ${index + 1} name`}
+                            aria-label={`Client extra field ${index + 1} name`}
+                          />
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.value}
+                            onChange={(e) =>
+                              handleSellClientExtraFieldChange(field.id, 'value', e.target.value)
+                            }
+                            placeholder="Value"
+                            aria-label={`Client extra field ${index + 1} value`}
+                          />
+                          <button
+                            type="button"
+                            className="remove-field-btn"
+                            onClick={() => handleRemoveSellClientExtraField(field.id)}
+                            aria-label="Remove client extra field"
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="add-field-btn"
+                    onClick={handleAddSellClientExtraField}
+                  >
+                    <Plus />
+                    <span>Add Field</span>
+                  </button>
+
+                  <hr className="purchase-section-divider" />
+
+                  <div className="purchase-subsection-header">
+                    <h3 className="purchase-subsection-title">Product Information</h3>
+                    {sellProductId && (
+                      <div className="purchase-subsection-actions">
+                        <button
+                          type="button"
+                          className="product-action-btn"
+                          onClick={() => {
+                            handleSelectSellProduct('');
+                            setSellDbProductSearch('');
+                          }}
+                        >
+                          <X />
+                          <span>Clear</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="auth-field">
+                    <span>Select Existing Product (optional) *</span>
+                    <div className="searchable-select-stack">
+                      <input
+                        type="text"
+                        value={sellDbProductSearch}
+                        onChange={(e) => setSellDbProductSearch(e.target.value)}
+                        placeholder="Search products in database..."
+                        aria-label="Search database products"
+                      />
+                      <select
+                        className="auth-select"
+                        value={sellProductId}
+                        onChange={(e) => handleSelectSellProduct(e.target.value)}
+                        required
+                      >
+                        <option value="">
+                          {products.length === 0
+                            ? 'No purchased products in database yet'
+                            : filteredDbProductsForSell.length > 0
+                              ? `Select a product from database (${filteredDbProductsForSell.length} available)`
+                              : 'No matching products in database'}
+                        </option>
+                        {filteredDbProductsForSell.map((product) => (
+                          <option key={product.id} value={product.id}>
+                            {product.productName}
+                            {product.size || product.color
+                              ? ` — ${[product.size, product.color].filter(Boolean).join(' / ')}`
+                              : ''}
+                            {product.sellingPrice && product.sellingPrice !== '-'
+                              ? ` (Selling: ৳ ${product.sellingPrice})`
+                              : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="auth-field">
+                    <span>Product Name *</span>
+                    <input
+                      type="text"
+                      className="readonly-input"
+                      value={sellProductName}
+                      placeholder="Auto-filled from selected database product"
+                      readOnly
+                      required
+                    />
+                  </label>
+
+                  <div className="discount-row">
+                    <label className="auth-field">
+                      <span>Size *</span>
+                      <select
+                        className="auth-select"
+                        value={sellProductSize}
+                        onChange={(e) => {
+                          setSellProductSize(e.target.value);
+                          setSellFormError('');
+                          setSellFormMessage('');
+                        }}
+                        required
+                      >
+                        <option value="">
+                          {sellAvailableSizes.length > 0
+                            ? 'Select size'
+                            : 'No sizes available (add in Purchase → Size)'}
+                        </option>
+                        {sellAvailableSizes.map((sizeOpt) => (
+                          <option key={sizeOpt} value={sizeOpt}>
+                            {sizeOpt}
+                          </option>
+                        ))}
+                        <option value="-">- (No size)</option>
+                      </select>
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Color *</span>
+                      <select
+                        className="auth-select"
+                        value={sellProductColor}
+                        onChange={(e) => {
+                          setSellProductColor(e.target.value);
+                          setSellFormError('');
+                          setSellFormMessage('');
+                        }}
+                        required
+                      >
+                        <option value="">
+                          {sellAvailableColors.length > 0
+                            ? 'Select color'
+                            : 'No colors available (add in Purchase → Color)'}
+                        </option>
+                        {sellAvailableColors.map((colorOpt) => (
+                          <option key={colorOpt} value={colorOpt}>
+                            {colorOpt}
+                          </option>
+                        ))}
+                        <option value="-">- (No color)</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="auth-field">
+                    <div className="field-label-row">
+                      <span>Selling Price *</span>
+                      {storedSellingPricesForSelected.length > 0 && (
+                        <div className="stored-price-pills">
+                          {storedSellingPricesForSelected.map((storedPrice) => (
+                            <button
+                              key={storedPrice}
+                              type="button"
+                              className="stored-price-pill"
+                              onClick={() => {
+                                setSellSellingPrice(storedPrice);
+                                setSellFormError('');
+                                setSellFormMessage('');
+                              }}
+                            >
+                              Use stored: ৳ {storedPrice}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={sellSellingPrice}
+                        onChange={(e) => {
+                          setSellSellingPrice(sanitizeDecimalOrHyphen(e.target.value));
+                          setSellFormError('');
+                          setSellFormMessage('');
+                        }}
+                        placeholder='Enter selling price or pick stored price above (or "-" if none)'
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <label className="auth-field">
+                    <span>Product Quantity *</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={sellProductQuantity}
+                      onChange={(e) => {
+                        setSellProductQuantity(sanitizeNumericOrHyphen(e.target.value));
+                        setSellFormError('');
+                        setSellFormMessage('');
+                      }}
+                      placeholder='Enter quantity manually (numbers only, or "-" if none)'
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Date *</span>
+                    <input
+                      type="date"
+                      value={sellDate}
+                      onChange={(e) => {
+                        setSellDate(e.target.value);
+                        setSellFormError('');
+                        setSellFormMessage('');
+                      }}
+                      required
+                    />
+                  </label>
+
+                  <div className="auth-field">
+                    <div className="field-label-row">
+                      <span>Discount *</span>
+                      <div className="unit-toggle" role="group" aria-label="Discount unit">
+                        <button
+                          type="button"
+                          className={`unit-toggle-btn ${sellDiscountMode === 'taka' ? 'active' : ''}`}
+                          onClick={() => {
+                            setSellDiscountMode('taka');
+                            setSellFormError('');
+                          }}
+                        >
+                          ৳
+                        </button>
+                        <button
+                          type="button"
+                          className={`unit-toggle-btn ${
+                            sellDiscountMode === 'percent' ? 'active' : ''
+                          }`}
+                          onClick={() => {
+                            setSellDiscountMode('percent');
+                            setSellFormError('');
+                          }}
+                        >
+                          %
+                        </button>
+                      </div>
+                    </div>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        {sellDiscountMode === 'taka' ? '৳' : '%'}
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={sellDiscount}
+                        onChange={(e) => {
+                          const cleaned =
+                            sellDiscountMode === 'percent'
+                              ? e.target.value.trim() === '-'
+                                ? '-'
+                                : sanitizePercentage(e.target.value)
+                              : sanitizeDecimalOrHyphen(e.target.value);
+                          setSellDiscount(cleaned);
+                          setSellFormError('');
+                          setSellFormMessage('');
+                        }}
+                        placeholder={
+                          sellDiscountMode === 'taka'
+                            ? 'Enter discount amount in ৳ (e.g. 0, 50, or "-")'
+                            : 'Enter discount percentage (0 - 100, or "-")'
+                        }
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <label className="auth-field">
+                    <span>Total Price *</span>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        className="readonly-input"
+                        value={computedSellTotalPrice}
+                        placeholder="Auto-calculated (Product Quantity × Selling Price)"
+                        readOnly
+                        required
+                      />
+                    </div>
+                  </label>
+
+                  {computedSellPriceAfterDiscount &&
+                    sellDiscount.trim() !== '' &&
+                    sellDiscount.trim() !== '0' &&
+                    sellDiscount.trim() !== '-' && (
+                      <label className="auth-field">
+                        <span>Final Price After Discount</span>
+                        <div className="currency-input-wrap">
+                          <span className="currency-symbol" aria-hidden="true">
+                            ৳
+                          </span>
+                          <input
+                            type="text"
+                            className="readonly-input"
+                            value={computedSellPriceAfterDiscount}
+                            readOnly
+                          />
+                        </div>
+                      </label>
+                    )}
+
+                  {sellProductExtraFields.length > 0 && (
+                    <div className="dynamic-fields">
+                      {sellProductExtraFields.map((field, index) => (
+                        <div key={field.id} className="dynamic-field-row">
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.name}
+                            onChange={(e) =>
+                              handleSellProductExtraFieldChange(field.id, 'name', e.target.value)
+                            }
+                            placeholder={`Extra field ${index + 1} name`}
+                            aria-label={`Product extra field ${index + 1} name`}
+                          />
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={field.value}
+                            onChange={(e) =>
+                              handleSellProductExtraFieldChange(field.id, 'value', e.target.value)
+                            }
+                            placeholder="Value"
+                            aria-label={`Product extra field ${index + 1} value`}
+                          />
+                          <button
+                            type="button"
+                            className="remove-field-btn"
+                            onClick={() => handleRemoveSellProductExtraField(field.id)}
+                            aria-label="Remove product extra field"
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="add-field-btn"
+                    onClick={handleAddSellProductExtraField}
+                  >
+                    <Plus />
+                    <span>Add Field</span>
+                  </button>
+
+                  <button type="submit" className="auth-submit">
+                    Save Sell
+                  </button>
+                </form>
+              </section>
+            )}
+
+            {activeSellTab === 'sell-invoices' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      sellInvoicesAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() =>
+                      setSellInvoicesAction((prev) => (prev === 'delete' ? null : 'delete'))
+                    }
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  {sales.length === 0 ? (
+                    <div className="search-empty">No sell invoices saved yet.</div>
+                  ) : (
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint excel-table-hint-row">
+                        <span>Click any sell invoice row to view, print, download, or delete.</span>
+                        <button
+                          type="button"
+                          className="excel-download-btn"
+                          onClick={handleDownloadSellInvoicesExcel}
+                        >
+                          <Download />
+                          <span>Download Excel</span>
+                        </button>
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Invoice No</th>
+                              <th>Date</th>
+                              <th>Client Name</th>
+                              <th>Phone</th>
+                              <th>Product</th>
+                              <th>Qty</th>
+                              <th>Total Price</th>
+                              <th>Discount</th>
+                              <th>Price After Discount</th>
+                              {sellInvoicesAction === 'delete' && (
+                                <th className="excel-col-action">Action</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {sales.map((sale, index) => (
+                              <tr
+                                key={sale.id}
+                                className="excel-row"
+                                tabIndex={0}
+                                onClick={() => setActiveSellInvoicePopup(sale)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setActiveSellInvoicePopup(sale);
+                                  }
+                                }}
+                              >
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td>{sale.invoiceNumber}</td>
+                                <td>{formatExcelCell(sale.date)}</td>
+                                <td>{formatExcelCell(sale.clientName)}</td>
+                                <td>{formatExcelCell(sale.clientPhone)}</td>
+                                <td>{formatExcelCell(sale.productName)}</td>
+                                <td>{formatExcelCell(sale.quantity)}</td>
+                                <td>{formatTakaCell(sale.totalPrice)}</td>
+                                <td>{formatSellDiscountLabel(sale)}</td>
+                                <td>
+                                  {formatTakaCell(sale.priceAfterDiscount || sale.totalPrice)}
+                                </td>
+                                {sellInvoicesAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteSale(sale.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeSellTab === 'clients' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${clientAction === 'add' ? 'active' : ''}`}
+                    onClick={() => {
+                      setClientAction((prev) => (prev === 'add' ? null : 'add'));
+                      setEditingClientId(null);
+                      setClientTabError('');
+                      setClientTabMessage('');
+                    }}
+                  >
+                    <Plus />
+                    <span>Add</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${clientAction === 'edit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setClientAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingClientId(null);
+                      setClientTabError('');
+                      setClientTabMessage('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      clientAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setClientAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingClientId(null);
+                      setClientTabError('');
+                      setClientTabMessage('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  {clientAction === 'add' && (
+                    <section className="account-card product-form-card">
+                      <h2 className="account-title">Add Client</h2>
+
+                      <form className="auth-form" onSubmit={handleAddClient}>
+                        {clientTabError && <div className="auth-error">{clientTabError}</div>}
+                        {clientTabMessage && <div className="save-success">{clientTabMessage}</div>}
+
+                        <label className="auth-field">
+                          <span>Client Name *</span>
+                          <input
+                            type="text"
+                            value={newClientName}
+                            onChange={(e) => {
+                              setNewClientName(e.target.value);
+                              setClientTabError('');
+                              setClientTabMessage('');
+                            }}
+                            placeholder='Enter client name (or "-" if none)'
+                            required
+                          />
+                        </label>
+
+                        <label className="auth-field">
+                          <span>Phone Number *</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={newClientPhone}
+                            onChange={(e) => {
+                              setNewClientPhone(sanitizeNumericOrHyphen(e.target.value));
+                              setClientTabError('');
+                              setClientTabMessage('');
+                            }}
+                            placeholder='Enter phone number (numbers only, or "-" if none)'
+                            required
+                          />
+                        </label>
+
+                        <label className="auth-field">
+                          <span>Email *</span>
+                          <input
+                            type="text"
+                            value={newClientEmail}
+                            onChange={(e) => {
+                              setNewClientEmail(e.target.value);
+                              setClientTabError('');
+                              setClientTabMessage('');
+                            }}
+                            placeholder='Enter email (or "-" if none)'
+                            required
+                          />
+                        </label>
+
+                        {newClientExtraFields.length > 0 && (
+                          <div className="dynamic-fields">
+                            {newClientExtraFields.map((field, index) => (
+                              <div key={field.id} className="dynamic-field-row">
+                                <input
+                                  type="text"
+                                  className="field-input"
+                                  value={field.name}
+                                  onChange={(e) =>
+                                    handleClientExtraFieldChange(field.id, 'name', e.target.value)
+                                  }
+                                  placeholder={`Extra field ${index + 1} name`}
+                                  aria-label={`Extra field ${index + 1} name`}
+                                />
+                                <input
+                                  type="text"
+                                  className="field-input"
+                                  value={field.value}
+                                  onChange={(e) =>
+                                    handleClientExtraFieldChange(field.id, 'value', e.target.value)
+                                  }
+                                  placeholder="Value"
+                                  aria-label={`Extra field ${index + 1} value`}
+                                />
+                                <button
+                                  type="button"
+                                  className="remove-field-btn"
+                                  onClick={() => handleRemoveClientExtraField(field.id)}
+                                  aria-label="Remove field"
+                                >
+                                  <Trash2 />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          className="add-field-btn"
+                          onClick={handleAddClientExtraField}
+                        >
+                          <Plus />
+                          <span>Add Field</span>
+                        </button>
+
+                        <button type="submit" className="auth-submit">
+                          Add Client
+                        </button>
+                      </form>
+                    </section>
+                  )}
+
+                  {clients.length === 0 ? (
+                    <div className="search-empty">No clients saved yet.</div>
+                  ) : (
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint">
+                        Click any client row to add, edit, or delete values.
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Client Name</th>
+                              <th>Phone Number</th>
+                              <th>Email</th>
+                              {clientExtraColumns.map((col) => (
+                                <th key={col.key}>{col.label}</th>
+                              ))}
+                              {hasUnnamedClientExtra && <th>Extra</th>}
+                              {(clientAction === 'edit' || clientAction === 'delete') && (
+                                <th className="excel-col-action">Action</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {clients.map((client, index) => (
+                              <tr
+                                key={client.id}
+                                className="excel-row"
+                                tabIndex={0}
+                                onClick={() => handleStartEditClient(client)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleStartEditClient(client);
+                                  }
+                                }}
+                              >
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td
+                                  className={
+                                    formatExcelCell(client.clientName) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(client.clientName)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(client.phoneNumber) === '-'
+                                      ? 'excel-cell-empty'
+                                      : ''
+                                  }
+                                >
+                                  {formatExcelCell(client.phoneNumber)}
+                                </td>
+                                <td
+                                  className={
+                                    formatExcelCell(client.email) === '-' ? 'excel-cell-empty' : ''
+                                  }
+                                >
+                                  {formatExcelCell(client.email)}
+                                </td>
+                                {clientExtraColumns.map((col) => {
+                                  const displayVal = formatExcelCell(
+                                    getClientExtraCellValue(client, col.key)
+                                  );
+                                  return (
+                                    <td
+                                      key={col.key}
+                                      className={displayVal === '-' ? 'excel-cell-empty' : ''}
+                                    >
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })}
+                                {hasUnnamedClientExtra && (() => {
+                                  const displayVal = formatExcelCell(
+                                    getClientUnnamedExtraValue(client)
+                                  );
+                                  return (
+                                    <td className={displayVal === '-' ? 'excel-cell-empty' : ''}>
+                                      {displayVal}
+                                    </td>
+                                  );
+                                })()}
+                                {clientAction === 'edit' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => handleStartEditClient(client)}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  </td>
+                                )}
+                                {clientAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteClient(client.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activePopupClient && (
+              <div
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="client-modal-title"
+                onClick={handleCancelEditClient}
+              >
+                <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <div className="product-edit-header">
+                      <span className="product-number">{activePopupClientIndex + 1}</span>
+                      <h2 id="client-modal-title" className="modal-title">
+                        Client Details
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-close-btn"
+                      onClick={handleCancelEditClient}
+                      aria-label="Close popup"
+                    >
+                      <X />
+                    </button>
+                  </div>
+
+                  <form
+                    className="auth-form"
+                    onSubmit={(e) => handleSaveEditedClient(e, activePopupClient.id)}
+                  >
+                    {editClientError && <div className="auth-error">{editClientError}</div>}
+
+                    <label className="auth-field">
+                      <span>Client Name *</span>
+                      <input
+                        type="text"
+                        value={editClientName}
+                        onChange={(e) => {
+                          setEditClientName(e.target.value);
+                          setEditClientError('');
+                        }}
+                        placeholder='Enter client name (or "-" if none)'
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Phone Number *</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editClientPhone}
+                        onChange={(e) => {
+                          setEditClientPhone(sanitizeNumericOrHyphen(e.target.value));
+                          setEditClientError('');
+                        }}
+                        placeholder='Enter phone number (numbers only, or "-" if none)'
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>Email *</span>
+                      <input
+                        type="text"
+                        value={editClientEmail}
+                        onChange={(e) => {
+                          setEditClientEmail(e.target.value);
+                          setEditClientError('');
+                        }}
+                        placeholder='Enter email (or "-" if none)'
+                        required
+                      />
+                    </label>
+
+                    {editClientExtraFields.length > 0 && (
+                      <div className="dynamic-fields">
+                        {editClientExtraFields.map((field, fieldIndex) => (
+                          <div key={field.id} className="dynamic-field-row">
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.name}
+                              onChange={(e) =>
+                                handleEditClientExtraFieldChange(field.id, 'name', e.target.value)
+                              }
+                              placeholder={`Extra field ${fieldIndex + 1} name`}
+                              aria-label={`Extra field ${fieldIndex + 1} name`}
+                            />
+                            <input
+                              type="text"
+                              className="field-input"
+                              value={field.value}
+                              onChange={(e) =>
+                                handleEditClientExtraFieldChange(
+                                  field.id,
+                                  'value',
+                                  e.target.value
+                                )
+                              }
+                              placeholder="Value"
+                              aria-label={`Extra field ${fieldIndex + 1} value`}
+                            />
+                            <button
+                              type="button"
+                              className="remove-field-btn"
+                              onClick={() => handleRemoveEditClientExtraField(field.id)}
+                              aria-label="Delete field"
+                            >
+                              <Trash2 />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="add-field-btn"
+                      onClick={handleAddEditClientExtraField}
+                    >
+                      <Plus />
+                      <span>Add Field</span>
+                    </button>
+
+                    <div className="modal-footer">
+                      <div className="product-edit-actions">
+                        <button type="submit" className="product-save-btn">
+                          Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="product-cancel-btn"
+                          onClick={handleCancelEditClient}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="product-action-btn product-delete-btn"
+                        onClick={() => handleDeleteClient(activePopupClient.id)}
+                      >
+                        <Trash2 />
+                        <span>Delete Client</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activePage === 'stock' && (
+          <div className="settings-page">
+            <div className="sell-topbar">
+              <div className="settings-tabs">
+                <button
+                  type="button"
+                  className={`settings-tab ${activeStockTab === 'in-stock' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveStockTab('in-stock');
+                    setActiveStockPopup(null);
+                  }}
+                >
+                  <Package />
+                  <span>In Stock</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`settings-tab ${activeStockTab === 'stock-out' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveStockTab('stock-out');
+                    setActiveStockPopup(null);
+                  }}
+                >
+                  <ShoppingBag />
+                  <span>Stock Out</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`settings-tab ${activeStockTab === 'current-stock' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveStockTab('current-stock');
+                    setActiveStockPopup(null);
+                  }}
+                >
+                  <Layers />
+                  <span>Current Stock</span>
+                </button>
+              </div>
+
+              <form className="sell-search-row" onSubmit={handleStockSearchSubmit}>
+                <input
+                  type="text"
+                  className="search-input"
+                  value={stockSearchInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setStockSearchInput(val);
+                    setStockSearchQuery(val.trim());
+                  }}
+                  placeholder="Search stock by any detail..."
+                  aria-label="Search stock"
+                />
+                {stockSearchInput && (
+                  <button
+                    type="button"
+                    className="modal-close-btn"
+                    onClick={() => {
+                      setStockSearchInput('');
+                      setStockSearchQuery('');
+                    }}
+                    aria-label="Clear stock search"
+                  >
+                    <X />
+                  </button>
+                )}
+                <button type="submit" className="search-btn">
+                  <Search />
+                  <span>Search</span>
+                </button>
+              </form>
+            </div>
+
+            {activeStockTab === 'in-stock' && (
+              <div className="manage-list-col manage-list-col-full">
+                {inStockItems.length === 0 ? (
+                  <div className="search-empty">
+                    {stockSearchQuery
+                      ? `No in-stock products found for "${stockSearchQuery}".`
+                      : 'No purchased products in Purchase Invoices yet.'}
+                  </div>
+                ) : (
+                  <div className="excel-table-card">
+                    <div className="excel-table-hint">
+                      In Stock — auto-calculated from Purchase Invoices. Click any row to view
+                      details.
+                    </div>
+                    <div className="excel-table-wrap">
+                      <table className="excel-table">
+                        <thead>
+                          <tr>
+                            <th className="excel-col-num">#</th>
+                            <th>Product Name</th>
+                            <th>Product Quantity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {inStockItems.map((item, index) => (
+                            <tr
+                              key={item.key}
+                              className="excel-row"
+                              tabIndex={0}
+                              onClick={() => setActiveStockPopup({ mode: 'in-stock', item })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setActiveStockPopup({ mode: 'in-stock', item });
+                                }
+                              }}
+                            >
+                              <td className="excel-col-num">{index + 1}</td>
+                              <td>{item.productName}</td>
+                              <td>
+                                <strong>{item.purchasedQty}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeStockTab === 'stock-out' && (
+              <div className="manage-list-col manage-list-col-full">
+                {stockOutItems.length === 0 ? (
+                  <div className="search-empty">
+                    {stockSearchQuery
+                      ? `No sold products found for "${stockSearchQuery}".`
+                      : 'No sold products in Sell Invoices yet.'}
+                  </div>
+                ) : (
+                  <div className="excel-table-card">
+                    <div className="excel-table-hint">
+                      Stock Out — auto-calculated from Sell Invoices. Click any row to view details.
+                    </div>
+                    <div className="excel-table-wrap">
+                      <table className="excel-table">
+                        <thead>
+                          <tr>
+                            <th className="excel-col-num">#</th>
+                            <th>Product Name</th>
+                            <th>Product Quantity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stockOutItems.map((item, index) => (
+                            <tr
+                              key={item.key}
+                              className="excel-row"
+                              tabIndex={0}
+                              onClick={() => setActiveStockPopup({ mode: 'stock-out', item })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setActiveStockPopup({ mode: 'stock-out', item });
+                                }
+                              }}
+                            >
+                              <td className="excel-col-num">{index + 1}</td>
+                              <td>{item.productName}</td>
+                              <td>
+                                <strong>{item.soldQty}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeStockTab === 'current-stock' && (
+              <div className="manage-list-col manage-list-col-full">
+                {currentStockItems.length === 0 ? (
+                  <div className="search-empty">
+                    {stockSearchQuery
+                      ? `No stock items found for "${stockSearchQuery}".`
+                      : 'No stock records available yet.'}
+                  </div>
+                ) : (
+                  <div className="excel-table-card">
+                    <div className="excel-table-hint">
+                      Current Stock — remaining quantity (Purchased − Sold). Click any row to view
+                      full breakdown.
+                    </div>
+                    <div className="excel-table-wrap">
+                      <table className="excel-table">
+                        <thead>
+                          <tr>
+                            <th className="excel-col-num">#</th>
+                            <th>Product Name</th>
+                            <th>Product Quantity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {currentStockItems.map((item, index) => (
+                            <tr
+                              key={item.key}
+                              className="excel-row"
+                              tabIndex={0}
+                              onClick={() => setActiveStockPopup({ mode: 'current-stock', item })}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setActiveStockPopup({ mode: 'current-stock', item });
+                                }
+                              }}
+                            >
+                              <td className="excel-col-num">{index + 1}</td>
+                              <td>{item.productName}</td>
+                              <td>
+                                <strong>{item.currentQty}</strong>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activePage === 'expenses' && (
+          <div className="settings-page">
+            <div className="settings-tabs">
+              <button
+                type="button"
+                className={`settings-tab ${
+                  activeExpensesTab === 'electricity-bill' ? 'active' : ''
+                }`}
+                onClick={() => {
+                  setActiveExpensesTab('electricity-bill');
+                  setElectricityError('');
+                  setElectricityMessage('');
+                  setTotalExpenseAction(null);
+                  setEditingExpenseId(null);
+                }}
+              >
+                <Zap />
+                <span>Electricity Bill</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activeExpensesTab === 'staff-salary' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveExpensesTab('staff-salary');
+                  setSalaryError('');
+                  setSalaryMessage('');
+                  setTotalExpenseAction(null);
+                  setEditingExpenseId(null);
+                }}
+              >
+                <Users />
+                <span>Staff Salary</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activeExpensesTab === 'others' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveExpensesTab('others');
+                  setOtherExpenseError('');
+                  setOtherExpenseMessage('');
+                  setTotalExpenseAction(null);
+                  setEditingExpenseId(null);
+                }}
+              >
+                <FileText />
+                <span>Others</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settings-tab ${activeExpensesTab === 'total-expense' ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveExpensesTab('total-expense');
+                  setTotalExpenseAction(null);
+                  setEditingExpenseId(null);
+                }}
+              >
+                <Receipt />
+                <span>Total Expense</span>
+              </button>
+            </div>
+
+            {activeExpensesTab === 'electricity-bill' && (
+              <section className="account-card product-form-card">
+                <h2 className="account-title">Electricity Bill</h2>
+
+                <form className="auth-form" onSubmit={handleAddElectricityBill}>
+                  {electricityError && <div className="auth-error">{electricityError}</div>}
+                  {electricityMessage && <div className="save-success">{electricityMessage}</div>}
+
+                  <label className="auth-field">
+                    <span>Month *</span>
+                    <input
+                      type="month"
+                      value={electricityMonth}
+                      onChange={(e) => {
+                        setElectricityMonth(e.target.value);
+                        setElectricityError('');
+                        setElectricityMessage('');
+                      }}
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Electric Bill *</span>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={electricityAmount}
+                        onChange={(e) => {
+                          setElectricityAmount(sanitizeDecimalOrHyphen(e.target.value));
+                          setElectricityError('');
+                          setElectricityMessage('');
+                        }}
+                        placeholder='Enter electric bill amount (numbers only, or "-" if none)'
+                        required
+                      />
+                    </div>
+                  </label>
+
+                  <button type="submit" className="auth-submit">
+                    Save Electricity Bill
+                  </button>
+                </form>
+              </section>
+            )}
+
+            {activeExpensesTab === 'staff-salary' && (
+              <section className="account-card product-form-card">
+                <h2 className="account-title">Staff Salary</h2>
+
+                <form className="auth-form" onSubmit={handleAddStaffSalary}>
+                  {salaryError && <div className="auth-error">{salaryError}</div>}
+                  {salaryMessage && <div className="save-success">{salaryMessage}</div>}
+
+                  <label className="auth-field">
+                    <span>Staff Name *</span>
+                    <input
+                      type="text"
+                      list="saved-staff-names-list"
+                      value={salaryStaffName}
+                      onChange={(e) => {
+                        setSalaryStaffName(e.target.value);
+                        setSalaryError('');
+                        setSalaryMessage('');
+                      }}
+                      placeholder="Enter staff name"
+                      required
+                    />
+                    {staffAccounts.length > 0 && (
+                      <datalist id="saved-staff-names-list">
+                        {staffAccounts.map((staff) => (
+                          <option key={staff.id} value={staff.name} />
+                        ))}
+                      </datalist>
+                    )}
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Staff Salary *</span>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={salaryAmount}
+                        onChange={(e) => {
+                          setSalaryAmount(sanitizeDecimalOrHyphen(e.target.value));
+                          setSalaryError('');
+                          setSalaryMessage('');
+                        }}
+                        placeholder='Enter staff salary (numbers only, or "-" if none)'
+                        required
+                      />
+                    </div>
+                  </label>
+
+                  <button type="submit" className="auth-submit">
+                    Save Staff Salary
+                  </button>
+                </form>
+              </section>
+            )}
+
+            {activeExpensesTab === 'others' && (
+              <section className="account-card product-form-card">
+                <h2 className="account-title">Others</h2>
+
+                <form className="auth-form" onSubmit={handleAddOtherExpense}>
+                  {otherExpenseError && <div className="auth-error">{otherExpenseError}</div>}
+                  {otherExpenseMessage && (
+                    <div className="save-success">{otherExpenseMessage}</div>
+                  )}
+
+                  <label className="auth-field">
+                    <span>Expense Field *</span>
+                    <input
+                      type="text"
+                      value={otherExpenseField}
+                      onChange={(e) => {
+                        setOtherExpenseField(e.target.value);
+                        setOtherExpenseError('');
+                        setOtherExpenseMessage('');
+                      }}
+                      placeholder="Enter expense field (e.g. Shop Rent, Internet, Transport)"
+                      required
+                    />
+                  </label>
+
+                  <label className="auth-field">
+                    <span>Amount *</span>
+                    <div className="currency-input-wrap">
+                      <span className="currency-symbol" aria-hidden="true">
+                        ৳
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={otherExpenseAmount}
+                        onChange={(e) => {
+                          setOtherExpenseAmount(sanitizeDecimalOrHyphen(e.target.value));
+                          setOtherExpenseError('');
+                          setOtherExpenseMessage('');
+                        }}
+                        placeholder='Enter amount (numbers only, or "-" if none)'
+                        required
+                      />
+                    </div>
+                  </label>
+
+                  <button type="submit" className="auth-submit">
+                    Save Expense
+                  </button>
+                </form>
+              </section>
+            )}
+
+            {activeExpensesTab === 'total-expense' && (
+              <div className="manage-split">
+                <div className="manage-actions-col">
+                  <button
+                    type="button"
+                    className={`manage-action-btn ${totalExpenseAction === 'edit' ? 'active' : ''}`}
+                    onClick={() => {
+                      setTotalExpenseAction((prev) => (prev === 'edit' ? null : 'edit'));
+                      setEditingExpenseId(null);
+                      setEditExpenseError('');
+                    }}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`manage-action-btn manage-delete-btn ${
+                      totalExpenseAction === 'delete' ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setTotalExpenseAction((prev) => (prev === 'delete' ? null : 'delete'));
+                      setEditingExpenseId(null);
+                      setEditExpenseError('');
+                    }}
+                  >
+                    <Trash2 />
+                    <span>Delete</span>
+                  </button>
+                </div>
+
+                <div className="manage-list-col manage-list-col-full">
+                  {expenseTableRows.length === 0 ? (
+                    <div className="search-empty">No expenses recorded yet.</div>
+                  ) : (
+                    <div className="excel-table-card">
+                      <div className="excel-table-hint excel-table-hint-row">
+                        <span>Click any expense row to view, edit, or delete details.</span>
+                        <button
+                          type="button"
+                          className="excel-download-btn"
+                          onClick={handleDownloadTotalExpensesExcel}
+                        >
+                          <Download />
+                          <span>Download Excel</span>
+                        </button>
+                      </div>
+                      <div className="excel-table-wrap">
+                        <table className="excel-table">
+                          <thead>
+                            <tr>
+                              <th className="excel-col-num">#</th>
+                              <th>Date</th>
+                              <th>Expense Name</th>
+                              <th>Expense Per Field</th>
+                              <th>Total Expense</th>
+                              {(totalExpenseAction === 'edit' ||
+                                totalExpenseAction === 'delete') && (
+                                <th className="excel-col-action">Action</th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {expenseTableRows.map((row, index) => (
+                              <tr
+                                key={row.expense.id}
+                                className="excel-row"
+                                tabIndex={0}
+                                onClick={() => handleStartEditExpense(row.expense)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    handleStartEditExpense(row.expense);
+                                  }
+                                }}
+                              >
+                                <td className="excel-col-num">{index + 1}</td>
+                                <td>{formatExcelCell(row.expense.date)}</td>
+                                <td>{row.displayName}</td>
+                                <td>{formatTakaCell(row.expense.amount)}</td>
+                                <td>
+                                  <strong>{formatTakaCell(row.runningTotalStr)}</strong>
+                                </td>
+                                {totalExpenseAction === 'edit' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn"
+                                      onClick={() => handleStartEditExpense(row.expense)}
+                                    >
+                                      <Pencil />
+                                      <span>Edit</span>
+                                    </button>
+                                  </td>
+                                )}
+                                {totalExpenseAction === 'delete' && (
+                                  <td
+                                    className="excel-col-action"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="product-action-btn product-delete-btn"
+                                      onClick={() => handleDeleteExpense(row.expense.id)}
+                                    >
+                                      <Trash2 />
+                                      <span>Delete</span>
+                                    </button>
+                                  </td>
+                                )}
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr>
+                              <td colSpan={4}>
+                                <strong>Grand Total Expense</strong>
+                              </td>
+                              <td>
+                                <strong>{formatTakaCell(String(grandTotalExpense))}</strong>
+                              </td>
+                              {(totalExpenseAction === 'edit' ||
+                                totalExpenseAction === 'delete') && <td />}
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activePopupExpense && (
+              <div
+                className="modal-backdrop"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="expense-modal-title"
+                onClick={handleCancelEditExpense}
+              >
+                <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+                  <div className="modal-header">
+                    <div className="product-edit-header">
+                      <span className="product-number">{activePopupExpenseIndex + 1}</span>
+                      <h2 id="expense-modal-title" className="modal-title">
+                        Expense Details — {getExpenseCategoryLabel(activePopupExpense.category)}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-close-btn"
+                      onClick={handleCancelEditExpense}
+                      aria-label="Close expense popup"
+                    >
+                      <X />
+                    </button>
+                  </div>
+
+                  <form
+                    className="auth-form"
+                    onSubmit={(e) => handleSaveEditedExpense(e, activePopupExpense.id)}
+                  >
+                    {editExpenseError && <div className="auth-error">{editExpenseError}</div>}
+
+                    <label className="auth-field">
+                      <span>Date *</span>
+                      <input
+                        type="date"
+                        value={editExpenseDate}
+                        onChange={(e) => {
+                          setEditExpenseDate(e.target.value);
+                          setEditExpenseError('');
+                        }}
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>
+                        {activePopupExpense.category === 'electricity-bill'
+                          ? 'Month *'
+                          : activePopupExpense.category === 'staff-salary'
+                            ? 'Staff Name *'
+                            : 'Expense Field *'}
+                      </span>
+                      <input
+                        type={
+                          activePopupExpense.category === 'electricity-bill' ? 'month' : 'text'
+                        }
+                        value={editExpenseDetailLabel}
+                        onChange={(e) => {
+                          setEditExpenseDetailLabel(e.target.value);
+                          setEditExpenseError('');
+                        }}
+                        required
+                      />
+                    </label>
+
+                    <label className="auth-field">
+                      <span>
+                        {activePopupExpense.category === 'electricity-bill'
+                          ? 'Electric Bill *'
+                          : activePopupExpense.category === 'staff-salary'
+                            ? 'Staff Salary *'
+                            : 'Amount *'}
+                      </span>
+                      <div className="currency-input-wrap">
+                        <span className="currency-symbol" aria-hidden="true">
+                          ৳
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={editExpenseAmount}
+                          onChange={(e) => {
+                            setEditExpenseAmount(sanitizeDecimalOrHyphen(e.target.value));
+                            setEditExpenseError('');
+                          }}
+                          placeholder='Enter amount (numbers only, or "-" if none)'
+                          required
+                        />
+                      </div>
+                    </label>
+
+                    <div className="modal-footer">
+                      <div className="product-edit-actions">
+                        <button type="submit" className="product-save-btn">
+                          Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="product-cancel-btn"
+                          onClick={handleCancelEditExpense}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className="product-action-btn product-delete-btn"
+                        onClick={() => handleDeleteExpense(activePopupExpense.id)}
+                      >
+                        <Trash2 />
+                        <span>Delete Expense</span>
                       </button>
                     </div>
                   </form>
@@ -6321,6 +12067,467 @@ export default function App() {
                   <span>{formatTakaCell(activeInvoicePopup.priceAfterDiscount)}</span>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {congratsSellInvoice && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="congrats-sell-title"
+          onClick={() => setCongratsSellInvoice(null)}
+        >
+          <div className="modal-card congrats-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="congrats-icon">
+              <Check />
+            </div>
+            <h2 id="congrats-sell-title" className="congrats-title">
+              Sale Completed!
+            </h2>
+            <p className="congrats-text">
+              Your sell invoice <strong>{congratsSellInvoice.invoiceNumber}</strong> for{' '}
+              <strong>{congratsSellInvoice.productName}</strong> has been saved to{' '}
+              <strong>Sell Invoices</strong>.
+            </p>
+            <div className="congrats-actions">
+              <button
+                type="button"
+                className="product-save-btn invoice-gen-btn"
+                onClick={() => {
+                  const saleInv = congratsSellInvoice;
+                  setCongratsSellInvoice(null);
+                  setActiveSellInvoicePopup(saleInv);
+                }}
+              >
+                <Receipt />
+                <span>Generate Invoice</span>
+              </button>
+              <button
+                type="button"
+                className="product-cancel-btn"
+                onClick={() => setCongratsSellInvoice(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeSellInvoicePopup && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sell-invoice-modal-title"
+          onClick={() => setActiveSellInvoicePopup(null)}
+        >
+          <div className="modal-card invoice-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header invoice-modal-topbar">
+              <div className="invoice-modal-title-group">
+                <h2 id="sell-invoice-modal-title" className="modal-title">
+                  Sell Invoice — {activeSellInvoicePopup.invoiceNumber}
+                </h2>
+              </div>
+              <div className="invoice-modal-actions">
+                <button
+                  type="button"
+                  className="product-action-btn"
+                  onClick={() => printSellInvoiceDocument(activeSellInvoicePopup)}
+                >
+                  <Printer />
+                  <span>Print</span>
+                </button>
+                <button
+                  type="button"
+                  className="product-save-btn invoice-gen-btn"
+                  onClick={() => downloadSellInvoiceDocument(activeSellInvoicePopup)}
+                >
+                  <Download />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  className="product-action-btn product-delete-btn"
+                  onClick={() => handleDeleteSale(activeSellInvoicePopup.id)}
+                >
+                  <Trash2 />
+                  <span>Delete</span>
+                </button>
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  onClick={() => setActiveSellInvoicePopup(null)}
+                  aria-label="Close sell invoice"
+                >
+                  <X />
+                </button>
+              </div>
+            </div>
+
+            <div className="invoice-sheet">
+              <div className="invoice-sheet-header">
+                <div className="brand invoice-brand">
+                  <div className="brand-box" aria-hidden="true">
+                    A
+                  </div>
+                  <div className="brand-name">Axelon</div>
+                </div>
+                <div className="invoice-meta">
+                  <div className="invoice-meta-label">SELL INVOICE</div>
+                  <div>
+                    Invoice No: <strong>{activeSellInvoicePopup.invoiceNumber}</strong>
+                  </div>
+                  <div>Date: {formatExcelCell(activeSellInvoicePopup.date)}</div>
+                </div>
+              </div>
+
+              <div className="invoice-info-grid">
+                <div className="invoice-info-box">
+                  <h3>Client Information</h3>
+                  <div>
+                    <span>Client Name:</span>{' '}
+                    <strong>{formatExcelCell(activeSellInvoicePopup.clientName)}</strong>
+                  </div>
+                  <div>
+                    <span>Phone:</span>{' '}
+                    <strong>{formatExcelCell(activeSellInvoicePopup.clientPhone)}</strong>
+                  </div>
+                  <div>
+                    <span>Email:</span>{' '}
+                    <strong>{formatExcelCell(activeSellInvoicePopup.clientEmail)}</strong>
+                  </div>
+                  {activeSellInvoicePopup.clientExtraFields.map((field) => (
+                    <div key={field.id}>
+                      <span>{field.name || 'Detail'}:</span>{' '}
+                      <strong>{formatExcelCell(field.value)}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="invoice-info-box">
+                  <h3>Sale Details</h3>
+                  <div>
+                    <span>Sale Date:</span>{' '}
+                    <strong>{formatExcelCell(activeSellInvoicePopup.date)}</strong>
+                  </div>
+                  <div>
+                    <span>Quantity Sold:</span>{' '}
+                    <strong>{formatExcelCell(activeSellInvoicePopup.quantity)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="excel-table-wrap invoice-table-wrap">
+                <table className="excel-table">
+                  <thead>
+                    <tr>
+                      <th className="excel-col-num">#</th>
+                      <th>Product</th>
+                      <th>Size</th>
+                      <th>Color</th>
+                      <th>Selling Price</th>
+                      <th>Qty</th>
+                      <th>Total Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="excel-col-num">1</td>
+                      <td>
+                        <div className="invoice-item-name">
+                          {activeSellInvoicePopup.productName}
+                        </div>
+                        {activeSellInvoicePopup.extraFields.length > 0 && (
+                          <div className="invoice-item-extras">
+                            {activeSellInvoicePopup.extraFields
+                              .map((f) => `${f.name || 'Extra'}: ${f.value || '-'}`)
+                              .join(' | ')}
+                          </div>
+                        )}
+                      </td>
+                      <td>{formatExcelCell(activeSellInvoicePopup.size)}</td>
+                      <td>{formatExcelCell(activeSellInvoicePopup.color)}</td>
+                      <td>{formatTakaCell(activeSellInvoicePopup.sellingPrice)}</td>
+                      <td>{formatExcelCell(activeSellInvoicePopup.quantity)}</td>
+                      <td>
+                        <strong>{formatTakaCell(activeSellInvoicePopup.totalPrice)}</strong>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="invoice-totals">
+                <div className="invoice-total-row">
+                  <span>Total Price</span>
+                  <span>{formatTakaCell(activeSellInvoicePopup.totalPrice)}</span>
+                </div>
+                <div className="invoice-total-row">
+                  <span>Discount</span>
+                  <span>{formatSellDiscountLabel(activeSellInvoicePopup)}</span>
+                </div>
+                <div className="invoice-total-row invoice-total-final">
+                  <span>Price After Discount</span>
+                  <span>
+                    {formatTakaCell(
+                      activeSellInvoicePopup.priceAfterDiscount ||
+                        activeSellInvoicePopup.totalPrice
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeStockPopup && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stock-modal-title"
+          onClick={() => setActiveStockPopup(null)}
+        >
+          <div className="modal-card invoice-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h2 id="stock-modal-title" className="modal-title">
+                  {activeStockPopup.item.productName}
+                </h2>
+                <div className="stock-modal-subtitle">
+                  {activeStockPopup.mode === 'in-stock'
+                    ? 'In Stock — Purchase History'
+                    : activeStockPopup.mode === 'stock-out'
+                      ? 'Stock Out — Sales History'
+                      : 'Current Stock — Full Breakdown'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setActiveStockPopup(null)}
+                aria-label="Close stock details"
+              >
+                <X />
+              </button>
+            </div>
+
+            <div className="stock-summary-strip">
+              <div className="stock-summary-pill">
+                <span>Total Purchased (In Stock)</span>
+                <strong>{activeStockPopup.item.purchasedQty}</strong>
+              </div>
+              <div className="stock-summary-pill">
+                <span>Total Sold (Stock Out)</span>
+                <strong>{activeStockPopup.item.soldQty}</strong>
+              </div>
+              <div className="stock-summary-pill stock-summary-pill-accent">
+                <span>Remaining (Current Stock)</span>
+                <strong>{activeStockPopup.item.currentQty}</strong>
+              </div>
+            </div>
+
+            {(activeStockPopup.mode === 'in-stock' ||
+              activeStockPopup.mode === 'current-stock') && (
+              <div className="stock-history-section">
+                <h3 className="purchase-subsection-title">Purchase Invoices</h3>
+                {activeStockPopup.item.purchaseEntries.length === 0 ? (
+                  <div className="search-empty">No purchase invoice records for this product.</div>
+                ) : (
+                  <div className="excel-table-wrap">
+                    <table className="excel-table">
+                      <thead>
+                        <tr>
+                          <th className="excel-col-num">#</th>
+                          <th>Invoice No</th>
+                          <th>Date</th>
+                          <th>Dealer</th>
+                          <th>Size</th>
+                          <th>Color</th>
+                          <th>Purchase Price</th>
+                          <th>Qty</th>
+                          <th>Total Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeStockPopup.item.purchaseEntries.map((entry, idx) => (
+                          <tr key={`${entry.invoiceNumber}-${idx}`}>
+                            <td className="excel-col-num">{idx + 1}</td>
+                            <td>{entry.invoiceNumber}</td>
+                            <td>{formatExcelCell(entry.date)}</td>
+                            <td>
+                              {formatExcelCell(entry.dealerName)}
+                              {entry.dealerCompany && entry.dealerCompany !== '-'
+                                ? ` (${entry.dealerCompany})`
+                                : ''}
+                            </td>
+                            <td>{formatExcelCell(entry.size)}</td>
+                            <td>{formatExcelCell(entry.color)}</td>
+                            <td>{formatTakaCell(entry.purchasePrice)}</td>
+                            <td>
+                              <strong>{formatExcelCell(entry.rawQuantity)}</strong>
+                            </td>
+                            <td>{formatTakaCell(entry.totalCost)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(activeStockPopup.mode === 'stock-out' ||
+              activeStockPopup.mode === 'current-stock') && (
+              <div className="stock-history-section">
+                <h3 className="purchase-subsection-title">Sell Invoices</h3>
+                {activeStockPopup.item.sellEntries.length === 0 ? (
+                  <div className="search-empty">No sell invoice records for this product.</div>
+                ) : (
+                  <div className="excel-table-wrap">
+                    <table className="excel-table">
+                      <thead>
+                        <tr>
+                          <th className="excel-col-num">#</th>
+                          <th>Invoice No</th>
+                          <th>Date</th>
+                          <th>Client</th>
+                          <th>Size</th>
+                          <th>Color</th>
+                          <th>Selling Price</th>
+                          <th>Qty</th>
+                          <th>Discount</th>
+                          <th>Final Price</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {activeStockPopup.item.sellEntries.map((entry, idx) => (
+                          <tr key={`${entry.invoiceNumber}-${idx}`}>
+                            <td className="excel-col-num">{idx + 1}</td>
+                            <td>{entry.invoiceNumber}</td>
+                            <td>{formatExcelCell(entry.date)}</td>
+                            <td>
+                              {formatExcelCell(entry.clientName)}
+                              {entry.clientPhone && entry.clientPhone !== '-'
+                                ? ` (${entry.clientPhone})`
+                                : ''}
+                            </td>
+                            <td>{formatExcelCell(entry.size)}</td>
+                            <td>{formatExcelCell(entry.color)}</td>
+                            <td>{formatTakaCell(entry.sellingPrice)}</td>
+                            <td>
+                              <strong>{formatExcelCell(entry.rawQuantity)}</strong>
+                            </td>
+                            <td>{entry.discountLabel}</td>
+                            <td>{formatTakaCell(entry.priceAfterDiscount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {homeAnalyticsPopupOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="home-analytics-modal-title"
+          onClick={() => setHomeAnalyticsPopupOpen(false)}
+        >
+          <div
+            className="modal-card home-analytics-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="analytics-header home-analytics-modal-header">
+              <div className="analytics-title-wrap">
+                <span className="analytics-accent-dot" aria-hidden="true" />
+                <h2 id="home-analytics-modal-title" className="analytics-heading">
+                  Company Profit / Loss — Full Analytics
+                </h2>
+              </div>
+              <div className="home-analytics-modal-actions">
+                <button
+                  type="button"
+                  className="analytics-pill-btn active"
+                  onClick={() => {
+                    setHomeAnalyticsPopupOpen(false);
+                    handleOpenAnalytics();
+                  }}
+                >
+                  Open Analytics Page
+                </button>
+                <button
+                  type="button"
+                  className="analytics-detail-close"
+                  onClick={() => setHomeAnalyticsPopupOpen(false)}
+                  aria-label="Close analytics popup"
+                >
+                  <X />
+                </button>
+              </div>
+            </div>
+            {renderAnalyticsContent()}
+          </div>
+        </div>
+      )}
+
+      {confirmDialog && (
+        <div
+          className="modal-backdrop confirm-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-modal-title"
+          onClick={() => setConfirmDialog(null)}
+        >
+          <div className="modal-card confirm-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 id="confirm-modal-title" className="modal-title">
+                {confirmDialog.title}
+              </h2>
+              <button
+                type="button"
+                className="modal-close-btn"
+                onClick={() => setConfirmDialog(null)}
+                aria-label="Close confirmation"
+              >
+                <X />
+              </button>
+            </div>
+            <p className="confirm-message">{confirmDialog.message}</p>
+            <div className="confirm-actions">
+              <button
+                type="button"
+                className="product-cancel-btn"
+                onClick={() => setConfirmDialog(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={
+                  confirmDialog.variant === 'danger'
+                    ? 'product-action-btn product-delete-btn confirm-danger-btn'
+                    : 'product-save-btn'
+                }
+                onClick={() => {
+                  const action = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  action();
+                }}
+              >
+                {confirmDialog.confirmLabel}
+              </button>
             </div>
           </div>
         </div>
