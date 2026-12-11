@@ -4306,3 +4306,109 @@ body {
 .selling-analysis-fill.negative {
   background: linear-gradient(90deg, #b91c3c 0%, #ef4444 100%);
 }
+
+/* ===================== Multi-product Sell Form ===================== */
+.sell-form-error-box {
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+.sell-entries-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sell-entry-block.sell-entry-invalid {
+  border-color: var(--danger-border);
+  box-shadow: 0 0 0 1px var(--danger-border);
+}
+
+.sell-entry-block.sell-entry-ok {
+  border-color: var(--success-border);
+}
+
+.sell-entry-problems strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.sell-entry-problems ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sell-entry-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--success);
+  background-color: var(--success-bg);
+  border: 1px solid var(--success-border);
+}
+
+.sell-entry-ready svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sell-entry-info,
+.sell-entry-totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.sell-entry-info strong,
+.sell-entry-totals strong {
+  color: var(--text-primary);
+}
+
+.sell-entry-totals {
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.sell-order-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.sell-order-summary > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: var(--bg-control);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.sell-order-summary strong {
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.sell-order-summary .sell-order-grand {
+  background-color: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.sell-order-summary .sell-order-grand strong {
+  color: var(--accent);
+  font-size: 1.1rem;
+}

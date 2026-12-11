@@ -435,6 +435,34 @@ function createEmptyField(): CustomField {
   };
 }
 
+interface SellFormEntry {
+  entryId: string;
+  productId: string;
+  search: string;
+  productName: string;
+  size: string;
+  color: string;
+  sellingPrice: string;
+  quantity: string;
+  discount: string;
+  discountMode: 'taka' | 'percent';
+}
+
+function createEmptySellEntry(): SellFormEntry {
+  return {
+    entryId: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+    productId: '',
+    search: '',
+    productName: '',
+    size: '',
+    color: '',
+    sellingPrice: '',
+    quantity: '1',
+    discount: '0',
+    discountMode: 'taka',
+  };
+}
+
 function createEmptyPurchaseProductEntry(): PurchaseProductEntry {
   return {
     entryId: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
@@ -1507,9 +1535,9 @@ export default function App() {
   const [quickClientEmail, setQuickClientEmail] = useState('');
   const [quickClientError, setQuickClientError] = useState('');
   const [sellClientId, setSellClientId] = useState('');
-  const [sellClientName, setSellClientName] = useState('');
-  const [sellClientPhone, setSellClientPhone] = useState('');
-  const [sellClientEmail, setSellClientEmail] = useState('');
+  const [sellClientName, setSellClientName] = useState('-');
+  const [sellClientPhone, setSellClientPhone] = useState('-');
+  const [sellClientEmail, setSellClientEmail] = useState('-');
   const [sellClientExtraFields, setSellClientExtraFields] = useState<CustomField[]>([]);
   const [sellClientError, setSellClientError] = useState('');
 
@@ -1528,6 +1556,9 @@ export default function App() {
   const [sellPaidNow, setSellPaidNow] = useState('');
   const [sellProductExtraFields, setSellProductExtraFields] = useState<CustomField[]>([]);
   const [sellFormError, setSellFormError] = useState('');
+  const [sellEntries, setSellEntries] = useState<SellFormEntry[]>(() => [createEmptySellEntry()]);
+  const [openSellEntryDropdownId, setOpenSellEntryDropdownId] = useState<string | null>(null);
+  const [sellSubmitAttempted, setSellSubmitAttempted] = useState(false);
   const [sellFormMessage, setSellFormMessage] = useState('');
   const [clientDuePayInputs, setClientDuePayInputs] = useState<Record<string, string>>({});
   const [clientDuePayError, setClientDuePayError] = useState('');
@@ -4189,6 +4220,13 @@ export default function App() {
           setSellProductId('');
           setSellProductName('');
         }
+        setSellEntries((prev) =>
+          prev.map((entry) =>
+            entry.productId === productId
+              ? { ...createEmptySellEntry(), entryId: entry.entryId }
+              : entry
+          )
+        );
       },
       { confirmLabel: 'Delete', variant: 'danger' }
     );
@@ -4347,9 +4385,9 @@ export default function App() {
     setSellFormMessage('');
     if (!selectedId) {
       setSellClientId('');
-      setSellClientName('');
-      setSellClientPhone('');
-      setSellClientEmail('');
+      setSellClientName('-');
+      setSellClientPhone('-');
+      setSellClientEmail('-');
       setSellClientExtraFields([]);
       return;
     }
@@ -4511,291 +4549,512 @@ export default function App() {
     return Math.max(0, totalPurchased - totalSold);
   };
 
+  // ===================== Multi-product Sell Form =====================
+  const normalizeToken = (v: string) => v.trim().toLowerCase();
+
+  const getProductRecordsByName = (name: string): Product[] => {
+    const key = normalizeToken(name);
+    if (!key) return [];
+    return products.filter((p) => normalizeToken(p.productName) === key);
+  };
+
+  const getTokens = (value: string): string[] =>
+    parseMultiTokens(value || '')
+      .map((t) => t.trim())
+      .filter((t) => t && t !== '-');
+
+  const getSellVariantOptions = (name: string) => {
+    const records = getProductRecordsByName(name);
+    const sizesOut: string[] = [];
+    const colorsOut: string[] = [];
+    for (const r of records) {
+      for (const s of getTokens(r.size)) {
+        if (!sizesOut.some((x) => normalizeToken(x) === normalizeToken(s))) sizesOut.push(s);
+      }
+      for (const c of getTokens(r.color)) {
+        if (!colorsOut.some((x) => normalizeToken(x) === normalizeToken(c))) colorsOut.push(c);
+      }
+    }
+    return { records, sizes: sizesOut, colors: colorsOut };
+  };
+
+  const recordHasToken = (value: string, token: string): boolean => {
+    const t = normalizeToken(token);
+    const tokens = getTokens(value).map(normalizeToken);
+    if (!t || t === '-') return tokens.length === 0;
+    return tokens.includes(t);
+  };
+
+  // The purchased product record that matches this line's name + size + color
+  const findMatchingSellRecord = (entry: SellFormEntry): Product | null => {
+    const records = getProductRecordsByName(entry.productName);
+    const exact = records.find(
+      (r) => recordHasToken(r.size, entry.size) && recordHasToken(r.color, entry.color)
+    );
+    if (exact) return exact;
+    return products.find((p) => p.id === entry.productId) ?? null;
+  };
+
+  const computeSellEntryAmounts = (entry: SellFormEntry) => {
+    const total = computeTotalCost(entry.sellingPrice, entry.quantity);
+    const totalNum = Number(total);
+    if (!total || total === '-' || !Number.isFinite(totalNum)) {
+      return { total: '', final: '', totalNum: NaN, finalNum: NaN };
+    }
+    const dStr = entry.discount.trim();
+    let finalNum = totalNum;
+    if (dStr && dStr !== '-') {
+      const d = Number(dStr);
+      if (!Number.isFinite(d) || d < 0) return { total, final: '', totalNum, finalNum: NaN };
+      if (entry.discountMode === 'percent') {
+        if (d > 100) return { total, final: '', totalNum, finalNum: NaN };
+        finalNum = totalNum * (1 - d / 100);
+      } else {
+        finalNum = Math.max(0, totalNum - d);
+      }
+    }
+    finalNum = Math.round(finalNum * 100) / 100;
+    return { total, final: roundTwo(finalNum), totalNum, finalNum };
+  };
+
+  const sellEntryKey = (entry: SellFormEntry) =>
+    `${normalizeToken(entry.productName)}|${normalizeToken(entry.size)}|${normalizeToken(entry.color)}`;
+
+  // Returns every reason this line cannot be sold. Empty list = OK to sell.
+  const getSellEntryProblems = (
+    entry: SellFormEntry,
+    index: number,
+    all: SellFormEntry[]
+  ): string[] => {
+    const problems: string[] = [];
+    const dbProduct = entry.productId ? products.find((p) => p.id === entry.productId) : undefined;
+    if (!dbProduct) {
+      problems.push(
+        entry.productId
+          ? 'Product not found in database (it may have been deleted). Please select it again.'
+          : 'No product selected — choose a product from the database list.'
+      );
+      return problems;
+    }
+
+    const { records, sizes: validSizes, colors: validColors } = getSellVariantOptions(
+      entry.productName
+    );
+    if (records.length === 0) {
+      problems.push(`"${entry.productName}" is not in the database.`);
+      return problems;
+    }
+
+    const size = entry.size.trim();
+    const color = entry.color.trim();
+    const sizeOk = !size
+      ? false
+      : size === '-'
+        ? validSizes.length === 0
+        : validSizes.some((s) => normalizeToken(s) === normalizeToken(size));
+    const colorOk = !color
+      ? false
+      : color === '-'
+        ? validColors.length === 0
+        : validColors.some((c) => normalizeToken(c) === normalizeToken(color));
+
+    if (!size) problems.push('Size is required.');
+    else if (!sizeOk)
+      problems.push(
+        `Size "${size}" is not available for ${entry.productName}${
+          validSizes.length ? ` (available: ${validSizes.join(', ')})` : ' (this product has no size — use "-")'
+        }.`
+      );
+    if (!color) problems.push('Color is required.');
+    else if (!colorOk)
+      problems.push(
+        `Color "${color}" is not available for ${entry.productName}${
+          validColors.length ? ` (available: ${validColors.join(', ')})` : ' (this product has no color — use "-")'
+        }.`
+      );
+    if (sizeOk && colorOk) {
+      const comboExists = records.some(
+        (r) => recordHasToken(r.size, size) && recordHasToken(r.color, color)
+      );
+      if (!comboExists) {
+        problems.push(
+          `${entry.productName} was never purchased in size "${size}" with color "${color}".`
+        );
+      }
+    }
+
+    const qtyStr = entry.quantity.trim();
+    const qty = Number(qtyStr);
+    if (!qtyStr) problems.push('Quantity is required.');
+    else if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty))
+      problems.push('Quantity must be a whole number greater than 0.');
+    else {
+      const available = getAvailableStockForProduct(entry.productName);
+      const usedByEarlierLines = all.reduce((sum, other, otherIdx) => {
+        if (otherIdx >= index) return sum;
+        if (normalizeToken(other.productName) !== normalizeToken(entry.productName)) return sum;
+        const q = Number(other.quantity.trim());
+        return Number.isFinite(q) && q > 0 ? sum + q : sum;
+      }, 0);
+      const remaining = Math.max(0, available - usedByEarlierLines);
+      if (remaining <= 0) {
+        problems.push(
+          usedByEarlierLines > 0
+            ? `Out of stock — the earlier line(s) of ${entry.productName} already use all ${available} units.`
+            : `${entry.productName} is out of stock (0 units available).`
+        );
+      } else if (qty > remaining) {
+        problems.push(
+          `Only ${remaining} ${remaining === 1 ? 'unit' : 'units'} of ${entry.productName} available in stock${
+            usedByEarlierLines > 0 ? ' after the earlier line(s)' : ''
+          } — you entered ${qty}.`
+        );
+      }
+    }
+
+    const priceStr = entry.sellingPrice.trim();
+    const priceNum = Number(priceStr);
+    if (!priceStr || priceStr === '-') problems.push('Selling Price is required.');
+    else if (!Number.isFinite(priceNum) || priceNum <= 0)
+      problems.push('Selling Price must be a number greater than 0.');
+
+    const dStr = entry.discount.trim();
+    if (dStr && dStr !== '-') {
+      const d = Number(dStr);
+      if (!Number.isFinite(d) || d < 0) problems.push('Discount must be a valid number.');
+      else if (entry.discountMode === 'percent' && d > 100)
+        problems.push('Percentage discount cannot be more than 100%.');
+    }
+
+    const amounts = computeSellEntryAmounts(entry);
+    if (
+      entry.discountMode === 'taka' &&
+      dStr &&
+      dStr !== '-' &&
+      Number.isFinite(amounts.totalNum) &&
+      Number(dStr) > amounts.totalNum
+    ) {
+      problems.push('Discount cannot be more than the Total Price.');
+    }
+
+    // Loss check — effective selling price per unit vs effective purchase price per unit
+    const matched = findMatchingSellRecord(entry);
+    const effUnitPurchase = matched
+      ? getEffectiveUnitPrice(matched.price, matched.discountPercent || '0')
+      : null;
+    if (
+      effUnitPurchase !== null &&
+      Number.isFinite(amounts.finalNum) &&
+      Number.isFinite(qty) &&
+      qty > 0
+    ) {
+      const effUnitSell = amounts.finalNum / qty;
+      if (effUnitSell < effUnitPurchase) {
+        problems.push(
+          `Loss: you would sell at ${formatTakaCell(roundTwo(effUnitSell))}/unit but bought at ${formatTakaCell(
+            roundTwo(effUnitPurchase)
+          )}/unit (loss of ${formatTakaCell(
+            roundTwo((effUnitPurchase - effUnitSell) * qty)
+          )}).`
+        );
+      }
+    }
+
+    const dupIndex = all.findIndex(
+      (other, otherIdx) =>
+        otherIdx < index && other.productId && sellEntryKey(other) === sellEntryKey(entry)
+    );
+    if (dupIndex !== -1) {
+      problems.push(
+        `Duplicate of Product ${dupIndex + 1} (same product, size and color) — remove this line and increase the quantity on Product ${dupIndex + 1}.`
+      );
+    }
+
+    return problems;
+  };
+
+  const sellEntryProblems = sellEntries.map((entry, idx) =>
+    getSellEntryProblems(entry, idx, sellEntries)
+  );
+  const sellEntryAmounts = sellEntries.map((entry) => computeSellEntryAmounts(entry));
+  const sellOrderSubtotal =
+    Math.round(
+      sellEntryAmounts.reduce((s, a) => s + (Number.isFinite(a.totalNum) ? a.totalNum : 0), 0) *
+        100
+    ) / 100;
+  const sellOrderGrandTotal =
+    Math.round(
+      sellEntryAmounts.reduce((s, a) => s + (Number.isFinite(a.finalNum) ? a.finalNum : 0), 0) *
+        100
+    ) / 100;
+  const sellOrderDiscount = Math.round((sellOrderSubtotal - sellOrderGrandTotal) * 100) / 100;
+  const sellOrderPaidNum = (() => {
+    const p = sellPaidNow.trim();
+    if (!p || p === '-') return sellOrderGrandTotal;
+    const n = Number(p);
+    return Number.isFinite(n) ? n : NaN;
+  })();
+  const sellOrderDue = Number.isFinite(sellOrderPaidNum)
+    ? Math.round(Math.max(0, sellOrderGrandTotal - sellOrderPaidNum) * 100) / 100
+    : NaN;
+
+  const getFilteredProductsForEntry = (query: string): Product[] => {
+    const q = query.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter((product) => {
+      const searchable = [
+        product.productName,
+        product.size,
+        product.color,
+        product.price,
+        product.sellingPrice,
+        product.dealerName ?? '',
+        ...product.extraFields.flatMap((f) => [f.name, f.value]),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return q.split(/\s+/).every((term) => searchable.includes(term));
+    });
+  };
+
+  const updateSellEntry = (entryId: string, patch: Partial<SellFormEntry>) => {
+    setSellEntries((prev) => prev.map((e) => (e.entryId === entryId ? { ...e, ...patch } : e)));
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  // Choosing a product auto-fills every field from the purchased product record
+  const buildSellEntryAutofill = (found: Product): Partial<SellFormEntry> => {
+    const priceCandidate =
+      found.sellingPrice && found.sellingPrice !== '-'
+        ? found.sellingPrice
+        : getProductRecordsByName(found.productName)
+            .map((p) => p.sellingPrice)
+            .find((p) => p && p !== '-') ?? '';
+    return {
+      productId: found.id,
+      productName: found.productName,
+      search: `${found.productName}${
+        found.size || found.color
+          ? ` — ${[found.size, found.color].filter((v) => v && v !== '-').join(' / ')}`
+          : ''
+      }`,
+      size: getTokens(found.size)[0] ?? '-',
+      color: getTokens(found.color)[0] ?? '-',
+      sellingPrice: priceCandidate,
+      quantity: '1',
+      discount: '0',
+      discountMode: 'taka',
+    };
+  };
+
+  const handleSelectSellEntryProduct = (entryId: string, productId: string) => {
+    if (!productId) {
+      updateSellEntry(entryId, { ...createEmptySellEntry(), entryId });
+      return;
+    }
+    const found = products.find((p) => p.id === productId);
+    if (!found) return;
+    updateSellEntry(entryId, buildSellEntryAutofill(found));
+  };
+
+  // Used by the product search list on the Sell page: fills the first empty line or adds a new one
+  const handleAddProductToSellForm = (productId: string) => {
+    const found = products.find((p) => p.id === productId);
+    if (!found) return;
+    const fill = buildSellEntryAutofill(found);
+    setSellEntries((prev) => {
+      const emptyIdx = prev.findIndex((e) => !e.productId);
+      if (emptyIdx !== -1) {
+        return prev.map((e, i) => (i === emptyIdx ? { ...e, ...fill } : e));
+      }
+      return [...prev, { ...createEmptySellEntry(), ...fill }];
+    });
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  const handleAddSellEntry = () => {
+    setSellEntries((prev) => [...prev, createEmptySellEntry()]);
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
+  const handleRemoveSellEntry = (entryId: string) => {
+    setSellEntries((prev) =>
+      prev.length > 1 ? prev.filter((e) => e.entryId !== entryId) : prev
+    );
+    setSellFormError('');
+    setSellFormMessage('');
+  };
+
   const handleSubmitSellForm = (e: FormEvent) => {
     e.preventDefault();
     setSellClientError('');
     setSellFormError('');
     setSellFormMessage('');
+    setSellSubmitAttempted(true);
 
-    const cleanClientName = sellClientName.trim();
-    const cleanClientPhone = sellClientPhone.trim();
-    const cleanClientEmail = sellClientEmail.trim();
-
-    if (!cleanClientPhone || !cleanClientEmail) {
-      setSellClientError('Phone Number and Email are required.');
-      setSellFormError('Cannot save sell: please complete Client Information.');
-      return;
-    }
+    const cleanClientName = sellClientName.trim() || '-';
+    const cleanClientPhone = sellClientPhone.trim() || '-';
+    const cleanClientEmail = sellClientEmail.trim() || '-';
 
     if (!isValidNumericOrHyphen(cleanClientPhone)) {
       setSellClientError('Phone Number must contain numbers only (or "-" if none).');
-      setSellFormError('Cannot save sell: please enter a valid client Phone Number.');
+      setSellFormError('Sale can\'t be confirmed — reason: client Phone Number is not valid.');
       return;
     }
 
-    const dbProduct = sellProductId ? products.find((p) => p.id === sellProductId) : undefined;
-    if (!dbProduct) {
-      setSellFormError(
-        'You can only sell products that exist in our database. Please select a product from Select Existing Product.'
-      );
-      return;
-    }
+    const reasons: string[] = [];
+    sellEntries.forEach((entry, idx) => {
+      for (const problem of sellEntryProblems[idx]) {
+        reasons.push(`Product ${idx + 1}${entry.productName ? ` (${entry.productName})` : ''}: ${problem}`);
+      }
+    });
 
-    const cleanSize = sellProductSize.trim();
-    const cleanColor = sellProductColor.trim();
-    const cleanSellingPrice = sellSellingPrice.trim();
-    const cleanQty = sellProductQuantity.trim();
-    const cleanDate = sellDate.trim();
-    const cleanDiscount = sellDiscount.trim();
-
-    if (!cleanSize || !cleanColor || !cleanSellingPrice || !cleanQty || !cleanDate || !cleanDiscount) {
-      setSellFormError(
-        'Size, Color, Selling Price, Product Quantity, Date, and Discount are required.'
-      );
-      return;
-    }
-
-    if (!isValidDecimalOrHyphen(cleanSellingPrice)) {
-      setSellFormError('Selling Price must contain numbers only (or "-" if none).');
-      return;
-    }
-
-    if (!isValidNumericOrHyphen(cleanQty)) {
-      setSellFormError('Product Quantity must contain numbers only.');
-      return;
-    }
-
-    const requestedQtyNum = Number(cleanQty);
-    if (cleanQty === '-' || !Number.isFinite(requestedQtyNum) || requestedQtyNum <= 0) {
-      setSellFormError('Product Quantity must be a number greater than 0.');
-      return;
-    }
-
-    const availableStock = getAvailableStockForProduct(dbProduct.productName);
-    if (availableStock <= 0) {
-      setSellFormError(
-        `Cannot sell "${dbProduct.productName}": out of stock (0 units available).`
-      );
-      return;
-    }
-    if (requestedQtyNum > availableStock) {
-      setSellFormError(
-        `Cannot sell ${requestedQtyNum} units of "${dbProduct.productName}": only ${availableStock} ${
-          availableStock === 1 ? 'unit' : 'units'
-        } available in stock.`
-      );
-      return;
-    }
-
-    if (!isValidDecimalOrHyphen(cleanDiscount)) {
-      setSellFormError('Discount must contain numbers only (or "-" if none).');
-      return;
-    }
-
-    if (sellDiscountMode === 'percent' && cleanDiscount !== '-') {
-      const pctNum = Number(cleanDiscount);
-      if (!Number.isFinite(pctNum) || pctNum < 0 || pctNum > 100) {
-        setSellFormError('Percentage discount must be between 0 and 100.');
-        return;
+    const cleanPaidNow = sellPaidNow.trim();
+    if (cleanPaidNow && cleanPaidNow !== '-') {
+      const paidNum = Number(cleanPaidNow);
+      if (!Number.isFinite(paidNum) || paidNum < 0) {
+        reasons.push('Paid Now must be a valid non-negative number.');
+      } else if (paidNum > sellOrderGrandTotal) {
+        reasons.push(
+          `Paid Now (${formatTakaCell(cleanPaidNow)}) cannot be more than the Grand Total (${formatTakaCell(
+            roundTwo(sellOrderGrandTotal)
+          )}).`
+        );
       }
     }
+    if (!sellDate.trim()) reasons.push('Date is required.');
 
+    if (reasons.length > 0) {
+      setSellFormError(
+        `Sale can't be confirmed — reason${reasons.length > 1 ? 's' : ''}:\n• ${reasons.join('\n• ')}`
+      );
+      return;
+    }
+
+    const cleanDate = sellDate.trim();
     const cleanedClientExtras = sellClientExtraFields
       .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
       .filter((f) => f.name !== '' || f.value !== '');
-
     const cleanedProductExtras = sellProductExtraFields
       .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
       .filter((f) => f.name !== '' || f.value !== '');
 
-    const effectiveSellFinalStr = computedSellPriceAfterDiscount || computedSellTotalPrice;
-    const finalTotalNum = Number(effectiveSellFinalStr);
-    const cleanPaidNow = sellPaidNow.trim();
-    if (cleanPaidNow && !isValidDecimalOrHyphen(cleanPaidNow)) {
-      setSellFormError('Paid Now must contain numbers only.');
-      return;
-    }
-
-    let resolvedPaidStr = effectiveSellFinalStr;
-    let resolvedDueStr = '0';
-    if (Number.isFinite(finalTotalNum) && finalTotalNum >= 0) {
-      if (cleanPaidNow && cleanPaidNow !== '-') {
-        const paidNum = Number(cleanPaidNow);
-        if (!Number.isFinite(paidNum) || paidNum < 0) {
-          setSellFormError('Paid Now must be a valid non-negative number.');
-          return;
-        }
-        if (paidNum > finalTotalNum) {
-          setSellFormError(
-            `Paid Now (${formatTakaCell(cleanPaidNow)}) cannot exceed Final Price (${formatTakaCell(
-              effectiveSellFinalStr
-            )}).`
-          );
-          return;
-        }
-        resolvedPaidStr = roundTwo(paidNum);
-        resolvedDueStr = roundTwo(Math.max(0, finalTotalNum - paidNum));
-      } else {
-        resolvedPaidStr = roundTwo(finalTotalNum);
-        resolvedDueStr = '0';
-      }
-    }
-
-    // Check if selling in loss (effective selling price per unit < effective purchase price per unit after discount)
-    const effUnitPurchase = getEffectiveUnitPrice(
-      dbProduct.price,
-      dbProduct.discountPercent || '0'
-    );
-    const soldQtyNum = Number(cleanQty);
-    const safeSoldQty = Number.isFinite(soldQtyNum) && soldQtyNum > 0 ? soldQtyNum : 1;
-    const effUnitSell = Number.isFinite(finalTotalNum)
-      ? finalTotalNum / safeSoldQty
-      : Number(cleanSellingPrice);
-    const isSellingInLoss =
-      effUnitPurchase !== null &&
-      Number.isFinite(effUnitSell) &&
-      effUnitSell < effUnitPurchase;
-
-    const dueSummaryText =
-      Number(resolvedDueStr) > 0
-        ? ` | Paid Now: ${formatTakaCell(resolvedPaidStr)}, Due: ${formatTakaCell(resolvedDueStr)}`
-        : '';
-
-    const matchedExistingClient = sellClientId
+    // Save / update the client
+    const existingClient = sellClientId
       ? clients.find((c) => c.id === sellClientId)
       : clients.find(
-          (c) =>
-            cleanClientPhone !== '-' &&
-            c.phoneNumber.trim() === cleanClientPhone
+          (c) => cleanClientPhone !== '-' && c.phoneNumber.trim() === cleanClientPhone
         );
-    const resolvedClientName = cleanClientName || matchedExistingClient?.clientName?.trim() || '-';
-    const clientDisplayLabel =
-      resolvedClientName !== '-'
-        ? resolvedClientName
-        : cleanClientPhone !== '-'
-          ? cleanClientPhone
-          : cleanClientEmail;
+    let savedClient: Client;
+    let nextClients: Client[];
+    if (existingClient) {
+      savedClient = {
+        ...existingClient,
+        clientName:
+          cleanClientName !== '-' ? cleanClientName : existingClient.clientName || '-',
+        phoneNumber: cleanClientPhone,
+        email: cleanClientEmail,
+        extraFields: cleanedClientExtras,
+      };
+      nextClients = clients.map((c) => (c.id === existingClient.id ? savedClient : c));
+    } else {
+      savedClient = {
+        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+        clientName: cleanClientName,
+        phoneNumber: cleanClientPhone,
+        email: cleanClientEmail,
+        extraFields: cleanedClientExtras,
+        createdAt: new Date().toISOString(),
+      };
+      nextClients = [...clients, savedClient];
+    }
+    setClients(nextClients);
+    localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
 
-    const confirmTitle = isSellingInLoss ? 'Loss Sale Warning' : 'Confirm Sale';
-    const confirmMessage = isSellingInLoss
-      ? `Warning: "${dbProduct.productName}" product selling in loss! (Purchase Price: ${formatTakaCell(
-          roundTwo(effUnitPurchase)
-        )}/unit vs Selling: ${formatTakaCell(
-          roundTwo(effUnitSell)
-        )}/unit${dueSummaryText}). Do you still want to confirm this sale?`
-      : `Are you sure you want to complete this sale of "${dbProduct.productName}" (Qty: ${cleanQty}, Final: ${formatTakaCell(
-          effectiveSellFinalStr
-        )}${dueSummaryText}) to "${clientDisplayLabel}"?`;
-
-    requestConfirmation(
-      confirmTitle,
-      confirmMessage,
-      () => {
-        const existingClient = sellClientId
-          ? clients.find((c) => c.id === sellClientId)
-          : clients.find(
-              (c) =>
-                cleanClientPhone !== '-' &&
-                c.phoneNumber.trim() === cleanClientPhone
-            );
-
-        let savedClient: Client;
-        let nextClients: Client[];
-        if (existingClient) {
-          savedClient = {
-            ...existingClient,
-            clientName: cleanClientName || existingClient.clientName || '-',
-            phoneNumber: cleanClientPhone,
-            email: cleanClientEmail,
-            extraFields: cleanedClientExtras,
-          };
-          nextClients = clients.map((c) => (c.id === existingClient.id ? savedClient : c));
-        } else {
-          savedClient = {
-            id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-            clientName: cleanClientName || '-',
-            phoneNumber: cleanClientPhone,
-            email: cleanClientEmail,
-            extraFields: cleanedClientExtras,
-            createdAt: new Date().toISOString(),
-          };
-          nextClients = [...clients, savedClient];
-        }
-
-        setClients(nextClients);
-        localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
-
-        const nextSellInvoiceNumber = `SINV-${String(sales.length + 1).padStart(4, '0')}`;
-        const initialPayments: DuePaymentEntry[] =
-          Number(resolvedPaidStr) > 0
+    // Payment is applied to the products in order; any due stays on the last ones
+    let paidRemaining =
+      cleanPaidNow && cleanPaidNow !== '-' ? Number(cleanPaidNow) : sellOrderGrandTotal;
+    const nowIso = new Date().toISOString();
+    const newSales: SaleRecord[] = sellEntries.map((entry, idx) => {
+      const dbProduct = products.find((p) => p.id === entry.productId)!;
+      const matched = findMatchingSellRecord(entry) ?? dbProduct;
+      const amounts = sellEntryAmounts[idx];
+      const lineFinal = Number.isFinite(amounts.finalNum) ? amounts.finalNum : 0;
+      const linePaid = Math.round(Math.min(lineFinal, Math.max(0, paidRemaining)) * 100) / 100;
+      paidRemaining = Math.round((paidRemaining - linePaid) * 100) / 100;
+      const lineDue = Math.round(Math.max(0, lineFinal - linePaid) * 100) / 100;
+      const cleanDiscount = entry.discount.trim() || '0';
+      return {
+        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${idx}`,
+        invoiceNumber: `SINV-${String(sales.length + idx + 1).padStart(4, '0')}`,
+        clientId: savedClient.id,
+        clientName: savedClient.clientName,
+        clientPhone: savedClient.phoneNumber,
+        clientEmail: savedClient.email,
+        clientExtraFields: cleanedClientExtras,
+        productId: matched.id,
+        productName: dbProduct.productName,
+        size: entry.size.trim(),
+        color: entry.color.trim(),
+        sellingPrice: entry.sellingPrice.trim(),
+        quantity: entry.quantity.trim(),
+        date: cleanDate,
+        discountValue: cleanDiscount,
+        discountMode: entry.discountMode,
+        totalPrice: amounts.total,
+        priceAfterDiscount: amounts.final,
+        paidAmount: roundTwo(linePaid),
+        dueAmount: roundTwo(lineDue),
+        duePayments:
+          linePaid > 0
             ? [
                 {
-                  id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-init`,
-                  amount: resolvedPaidStr,
+                  id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-init-${idx}`,
+                  amount: roundTwo(linePaid),
                   date: cleanDate,
                 },
               ]
-            : [];
-        const newSale: SaleRecord = {
-          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-          invoiceNumber: nextSellInvoiceNumber,
-          clientId: savedClient.id,
-          clientName: savedClient.clientName,
-          clientPhone: savedClient.phoneNumber,
-          clientEmail: savedClient.email,
-          clientExtraFields: cleanedClientExtras,
-          productId: dbProduct.id,
-          productName: dbProduct.productName,
-          size: cleanSize,
-          color: cleanColor,
-          sellingPrice: cleanSellingPrice,
-          quantity: cleanQty,
-          date: cleanDate,
-          discountValue: cleanDiscount,
-          discountMode: sellDiscountMode,
-          totalPrice: computedSellTotalPrice,
-          priceAfterDiscount: computedSellPriceAfterDiscount,
-          paidAmount: resolvedPaidStr,
-          dueAmount: resolvedDueStr,
-          duePayments: initialPayments,
-          extraFields: cleanedProductExtras,
-          createdAt: new Date().toISOString(),
-        };
+            : [],
+        extraFields: cleanedProductExtras,
+        createdAt: nowIso,
+      };
+    });
 
-        const nextSales = [newSale, ...sales];
-        setSales(nextSales);
-        localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
+    const nextSales = [...[...newSales].reverse(), ...sales];
+    setSales(nextSales);
+    localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
 
-        setSellClientSearch('');
-        setSellClientId('');
-        setSellClientName('');
-        setSellClientPhone('');
-        setSellClientEmail('');
-        setSellClientExtraFields([]);
-        setSellDbProductSearch('');
-        setSellProductId('');
-        setSellProductName('');
-        setSellProductSize('');
-        setSellProductColor('');
-        setSellSellingPrice('');
-        setSellProductQuantity('');
-        setSellDate(getTodayDateString());
-        setSellDiscount('');
-        setSellDiscountMode('taka');
-        setSellPaidNow('');
-        setSellProductExtraFields([]);
-        setSellClientError('');
-        setSellFormError('');
-        setSellFormMessage(
-          `Sale completed! Invoice ${nextSellInvoiceNumber} created for ${clientDisplayLabel}.`
-        );
-        setCongratsSellInvoice(newSale);
-      },
-      {
-        confirmLabel: isSellingInLoss ? 'Confirm Sell in Loss' : 'Complete Sale',
-        variant: isSellingInLoss ? 'danger' : 'primary',
-      }
+    const clientDisplayLabel =
+      savedClient.clientName && savedClient.clientName !== '-'
+        ? savedClient.clientName
+        : savedClient.phoneNumber !== '-'
+          ? savedClient.phoneNumber
+          : 'walk-in client';
+    const invoiceList = newSales.map((s) => s.invoiceNumber).join(', ');
+
+    setSellClientSearch('');
+    setSellClientId('');
+    setSellClientName('-');
+    setSellClientPhone('-');
+    setSellClientEmail('-');
+    setSellClientExtraFields([]);
+    setSellEntries([createEmptySellEntry()]);
+    setOpenSellEntryDropdownId(null);
+    setSellSubmitAttempted(false);
+    setSellDate(getTodayDateString());
+    setSellPaidNow('');
+    setSellProductExtraFields([]);
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage(
+      `Sale completed! ${newSales.length} ${newSales.length === 1 ? 'product' : 'products'} sold to ${clientDisplayLabel} — Invoice${
+        newSales.length > 1 ? 's' : ''
+      } ${invoiceList}.`
     );
+    setCongratsSellInvoice(newSales[0]);
   };
 
   const handleDeleteSale = (saleId: string) => {
@@ -11211,7 +11470,7 @@ export default function App() {
                               className="excel-row"
                               onClick={() => {
                                 setActiveSellTab('sell-product');
-                                handleSelectSellProduct(product.id);
+                                handleAddProductToSellForm(product.id);
                               }}
                             >
                               <td className="excel-col-num">{index + 1}</td>
@@ -11243,7 +11502,7 @@ export default function App() {
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setActiveSellTab('sell-product');
-                                    handleSelectSellProduct(product.id);
+                                    handleAddProductToSellForm(product.id);
                                   }}
                                 >
                                   <ShoppingBag />
@@ -11272,7 +11531,9 @@ export default function App() {
                     </div>
                   </div>
 
-                  {sellFormError && <div className="auth-error">{sellFormError}</div>}
+                  {sellFormError && (
+                    <div className="auth-error sell-form-error-box">{sellFormError}</div>
+                  )}
                   {sellFormMessage && <div className="save-success">{sellFormMessage}</div>}
 
                   <div className="sell-bento-grid">
@@ -11413,9 +11674,27 @@ export default function App() {
                           </div>
                         </div>
 
+                        <label className="auth-field">
+                          <span>Client Name</span>
+                          <input
+                            type="text"
+                            value={sellClientName}
+                            onChange={(e) => {
+                              setSellClientName(e.target.value);
+                              setSellClientError('');
+                              setSellFormError('');
+                              setSellFormMessage('');
+                            }}
+                            onBlur={() => {
+                              if (!sellClientName.trim()) setSellClientName('-');
+                            }}
+                            placeholder='Client name (or "-")'
+                          />
+                        </label>
+
                         <div className="compact-grid-2">
                           <label className="auth-field">
-                            <span>Phone Number *</span>
+                            <span>Phone Number</span>
                             <input
                               type="text"
                               inputMode="numeric"
@@ -11427,12 +11706,11 @@ export default function App() {
                                 setSellFormMessage('');
                               }}
                               placeholder='Numbers or "-"'
-                              required
                             />
                           </label>
 
                           <label className="auth-field">
-                            <span>Email *</span>
+                            <span>Email</span>
                             <input
                               type="text"
                               value={sellClientEmail}
@@ -11443,7 +11721,6 @@ export default function App() {
                                 setSellFormMessage('');
                               }}
                               placeholder='Email (or "-")'
-                              required
                             />
                           </label>
                         </div>
@@ -11504,453 +11781,448 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* Right Column: Product Information & Checkout */}
+                    {/* Right Column: Products & Checkout */}
                     <div className="bento-col">
-                      <div className="bento-panel">
+                      <div className="bento-panel bento-panel-products">
                         <div className="purchase-subsection-header">
-                          <h3 className="purchase-subsection-title">Product &amp; Checkout</h3>
-                          {sellProductId && (
-                            <div className="purchase-subsection-actions">
-                              <button
-                                type="button"
-                                className="product-action-btn"
-                                onClick={() => {
-                                  handleSelectSellProduct('');
-                                  setSellDbProductSearch('');
-                                }}
-                              >
-                                <X />
-                                <span>Clear</span>
-                              </button>
-                            </div>
-                          )}
+                          <h3 className="purchase-subsection-title">
+                            Products ({sellEntries.length})
+                          </h3>
+                          <button
+                            type="button"
+                            className="product-action-btn"
+                            onClick={handleAddSellEntry}
+                          >
+                            <Plus />
+                            <span>Add Another Product</span>
+                          </button>
                         </div>
 
-                        <div className="auth-field">
-                          <span>Select Existing Product *</span>
-                          <div className="combobox-wrap">
-                            <Search className="combobox-icon" aria-hidden="true" />
-                            <input
-                              type="text"
-                              className="combobox-input"
-                              value={sellDbProductSearch}
-                              onFocus={() => setSellProductDropdownOpen(true)}
-                              onBlur={() => setSellProductDropdownOpen(false)}
-                              onChange={(e) => {
-                                setSellDbProductSearch(e.target.value);
-                                setSellProductDropdownOpen(true);
-                                if (sellProductId) {
-                                  handleSelectSellProduct('');
-                                }
-                              }}
-                              onKeyDown={(e) => {
-                                if (
-                                  e.key === 'Enter' &&
-                                  sellProductDropdownOpen &&
-                                  filteredDbProductsForSell.length > 0
-                                ) {
-                                  e.preventDefault();
-                                  const match = filteredDbProductsForSell[0];
-                                  handleSelectSellProduct(match.id);
-                                  setSellDbProductSearch(
-                                    `${match.productName}${
-                                      match.size || match.color
-                                        ? ` — ${[match.size, match.color]
-                                            .filter(Boolean)
-                                            .join(' / ')}`
-                                        : ''
-                                    }`
-                                  );
-                                  setSellProductDropdownOpen(false);
-                                }
-                              }}
-                              placeholder={
-                                products.length > 0
-                                  ? 'Search existing product by name, size, color, or price...'
-                                  : 'No purchased products in database yet'
-                              }
-                              aria-label="Search existing product"
-                              autoComplete="off"
-                            />
-                            {(sellDbProductSearch || sellProductId) && (
-                              <button
-                                type="button"
-                                className="combobox-clear-btn"
-                                onMouseDown={(e) => e.preventDefault()}
-                                onClick={() => {
-                                  handleSelectSellProduct('');
-                                  setSellDbProductSearch('');
-                                  setSellProductDropdownOpen(false);
-                                }}
-                                aria-label="Clear selected product"
+                        <div className="sell-entries-list">
+                          {sellEntries.map((entry, entryIndex) => {
+                            const problems = sellEntryProblems[entryIndex];
+                            const amounts = sellEntryAmounts[entryIndex];
+                            const showProblems =
+                              problems.length > 0 && (entry.productId !== '' || sellSubmitAttempted);
+                            const variantOptions = getSellVariantOptions(entry.productName);
+                            const matched = entry.productId ? findMatchingSellRecord(entry) : null;
+                            const effUnitPurchase = matched
+                              ? getEffectiveUnitPrice(matched.price, matched.discountPercent || '0')
+                              : null;
+                            const stock = entry.productName
+                              ? getAvailableStockForProduct(entry.productName)
+                              : null;
+                            const dropdownOpen = openSellEntryDropdownId === entry.entryId;
+                            const entryProducts = getFilteredProductsForEntry(
+                              entry.productId ? '' : entry.search
+                            );
+                            return (
+                              <div
+                                key={entry.entryId}
+                                className={`purchase-product-block compact-product-block sell-entry-block ${
+                                  showProblems ? 'sell-entry-invalid' : entry.productId ? 'sell-entry-ok' : ''
+                                }`}
                               >
-                                <X />
-                              </button>
-                            )}
-                            {sellProductDropdownOpen && products.length > 0 && (
-                              <div className="combobox-menu" role="listbox">
-                                {filteredDbProductsForSell.length === 0 ? (
-                                  <div className="combobox-empty">No matching products found</div>
-                                ) : (
-                                  filteredDbProductsForSell.map((product) => (
-                                    <button
-                                      key={product.id}
-                                      type="button"
-                                      className={`combobox-option ${
-                                        sellProductId === product.id ? 'active' : ''
-                                      }`}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => {
-                                        handleSelectSellProduct(product.id);
-                                        setSellDbProductSearch(
-                                          `${product.productName}${
-                                            product.size || product.color
-                                              ? ` — ${[product.size, product.color]
-                                                  .filter(Boolean)
-                                                  .join(' / ')}`
-                                              : ''
-                                          }`
-                                        );
-                                        setSellProductDropdownOpen(false);
-                                      }}
-                                    >
-                                      <strong>{product.productName}</strong>
-                                      <span>
-                                        {[product.size, product.color].filter(Boolean).join(' / ')}
-                                        {product.sellingPrice && product.sellingPrice !== '-'
-                                          ? ` • ৳ ${product.sellingPrice}`
-                                          : ''}
+                                <div className="purchase-subsection-header">
+                                  <span className="purchase-product-badge">
+                                    Product {entryIndex + 1}
+                                  </span>
+                                  <div className="purchase-subsection-actions">
+                                    {entry.productId && problems.length === 0 && (
+                                      <span className="sell-entry-ready">
+                                        <Check />
+                                        Ready
                                       </span>
-                                    </button>
-                                  ))
+                                    )}
+                                    {sellEntries.length > 1 && (
+                                      <button
+                                        type="button"
+                                        className="product-action-btn product-delete-btn"
+                                        onClick={() => handleRemoveSellEntry(entry.entryId)}
+                                      >
+                                        <Trash2 />
+                                        <span>Remove</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {showProblems && (
+                                  <div className="auth-error sell-entry-problems">
+                                    <strong>This product can&apos;t be sold:</strong>
+                                    <ul>
+                                      {problems.map((p) => (
+                                        <li key={p}>{p}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                <div className="auth-field">
+                                  <span>Select Product from Database *</span>
+                                  <div className="combobox-wrap">
+                                    <Search className="combobox-icon" aria-hidden="true" />
+                                    <input
+                                      type="text"
+                                      className="combobox-input"
+                                      value={entry.search}
+                                      onFocus={() => setOpenSellEntryDropdownId(entry.entryId)}
+                                      onClick={() => setOpenSellEntryDropdownId(entry.entryId)}
+                                      onBlur={() => setOpenSellEntryDropdownId(null)}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setOpenSellEntryDropdownId(entry.entryId);
+                                        if (entry.productId) {
+                                          updateSellEntry(entry.entryId, {
+                                            ...createEmptySellEntry(),
+                                            entryId: entry.entryId,
+                                            search: val,
+                                          });
+                                        } else {
+                                          updateSellEntry(entry.entryId, { search: val });
+                                        }
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (
+                                          e.key === 'Enter' &&
+                                          dropdownOpen &&
+                                          entryProducts.length > 0
+                                        ) {
+                                          e.preventDefault();
+                                          handleSelectSellEntryProduct(
+                                            entry.entryId,
+                                            entryProducts[0].id
+                                          );
+                                          setOpenSellEntryDropdownId(null);
+                                        }
+                                      }}
+                                      placeholder={
+                                        products.length > 0
+                                          ? 'Click to choose a product (or type to search)...'
+                                          : 'No purchased products in database yet'
+                                      }
+                                      aria-label={`Select product ${entryIndex + 1}`}
+                                      autoComplete="off"
+                                    />
+                                    {(entry.search || entry.productId) && (
+                                      <button
+                                        type="button"
+                                        className="combobox-clear-btn"
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={() => {
+                                          handleSelectSellEntryProduct(entry.entryId, '');
+                                          setOpenSellEntryDropdownId(null);
+                                        }}
+                                        aria-label="Clear selected product"
+                                      >
+                                        <X />
+                                      </button>
+                                    )}
+                                    {dropdownOpen && products.length > 0 && (
+                                      <div className="combobox-menu" role="listbox">
+                                        {entryProducts.length === 0 ? (
+                                          <div className="combobox-empty">
+                                            No matching products in database
+                                          </div>
+                                        ) : (
+                                          entryProducts.map((product) => {
+                                            const avail = getAvailableStockForProduct(
+                                              product.productName
+                                            );
+                                            return (
+                                              <button
+                                                key={product.id}
+                                                type="button"
+                                                className={`combobox-option ${
+                                                  entry.productId === product.id ? 'active' : ''
+                                                }`}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => {
+                                                  handleSelectSellEntryProduct(
+                                                    entry.entryId,
+                                                    product.id
+                                                  );
+                                                  setOpenSellEntryDropdownId(null);
+                                                }}
+                                              >
+                                                <strong>{product.productName}</strong>
+                                                <span>
+                                                  {[product.size, product.color]
+                                                    .filter((v) => v && v !== '-')
+                                                    .join(' / ')}
+                                                  {product.sellingPrice &&
+                                                  product.sellingPrice !== '-'
+                                                    ? ` • ৳ ${product.sellingPrice}`
+                                                    : ''}
+                                                  {` • Stock: ${avail}`}
+                                                </span>
+                                              </button>
+                                            );
+                                          })
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {entry.productId && (
+                                  <>
+                                    <div className="sell-entry-info">
+                                      <span>
+                                        Stock: <strong>{stock ?? '-'}</strong>
+                                      </span>
+                                      {effUnitPurchase !== null && (
+                                        <span>
+                                          Purchase price:{' '}
+                                          <strong>
+                                            {formatTakaCell(roundTwo(effUnitPurchase))}/unit
+                                          </strong>
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="compact-grid-3">
+                                      <label className="auth-field">
+                                        <span>Product Name</span>
+                                        <input
+                                          type="text"
+                                          className="readonly-input"
+                                          value={entry.productName}
+                                          readOnly
+                                        />
+                                      </label>
+
+                                      <label className="auth-field">
+                                        <span>Size</span>
+                                        <input
+                                          type="text"
+                                          list={`sell-sizes-${entry.entryId}`}
+                                          value={entry.size}
+                                          onChange={(e) =>
+                                            updateSellEntry(entry.entryId, { size: e.target.value })
+                                          }
+                                          placeholder={variantOptions.sizes.length ? 'Size' : '-'}
+                                        />
+                                        <datalist id={`sell-sizes-${entry.entryId}`}>
+                                          {(variantOptions.sizes.length
+                                            ? variantOptions.sizes
+                                            : ['-']
+                                          ).map((s) => (
+                                            <option key={s} value={s} />
+                                          ))}
+                                        </datalist>
+                                      </label>
+
+                                      <label className="auth-field">
+                                        <span>Color</span>
+                                        <input
+                                          type="text"
+                                          list={`sell-colors-${entry.entryId}`}
+                                          value={entry.color}
+                                          onChange={(e) =>
+                                            updateSellEntry(entry.entryId, {
+                                              color: e.target.value,
+                                            })
+                                          }
+                                          placeholder={variantOptions.colors.length ? 'Color' : '-'}
+                                        />
+                                        <datalist id={`sell-colors-${entry.entryId}`}>
+                                          {(variantOptions.colors.length
+                                            ? variantOptions.colors
+                                            : ['-']
+                                          ).map((c) => (
+                                            <option key={c} value={c} />
+                                          ))}
+                                        </datalist>
+                                      </label>
+                                    </div>
+
+                                    <div className="compact-grid-3">
+                                      <label className="auth-field">
+                                        <span>Selling Price (per unit)</span>
+                                        <div className="currency-input-wrap">
+                                          <span className="currency-symbol" aria-hidden="true">
+                                            ৳
+                                          </span>
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={entry.sellingPrice}
+                                            onChange={(e) =>
+                                              updateSellEntry(entry.entryId, {
+                                                sellingPrice: sanitizeDecimalOrHyphen(
+                                                  e.target.value
+                                                ),
+                                              })
+                                            }
+                                            placeholder="Price"
+                                          />
+                                        </div>
+                                      </label>
+
+                                      <label className="auth-field">
+                                        <span>Quantity</span>
+                                        <input
+                                          type="text"
+                                          inputMode="numeric"
+                                          value={entry.quantity}
+                                          onChange={(e) =>
+                                            updateSellEntry(entry.entryId, {
+                                              quantity: sanitizeNumericOrHyphen(e.target.value),
+                                            })
+                                          }
+                                          placeholder="1"
+                                        />
+                                      </label>
+
+                                      <div className="auth-field">
+                                        <div className="field-label-row">
+                                          <span>Discount</span>
+                                          <div
+                                            className="unit-toggle"
+                                            role="group"
+                                            aria-label="Discount unit"
+                                          >
+                                            <button
+                                              type="button"
+                                              className={`unit-toggle-btn ${
+                                                entry.discountMode === 'taka' ? 'active' : ''
+                                              }`}
+                                              onClick={() =>
+                                                updateSellEntry(entry.entryId, {
+                                                  discountMode: 'taka',
+                                                })
+                                              }
+                                            >
+                                              ৳
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className={`unit-toggle-btn ${
+                                                entry.discountMode === 'percent' ? 'active' : ''
+                                              }`}
+                                              onClick={() =>
+                                                updateSellEntry(entry.entryId, {
+                                                  discountMode: 'percent',
+                                                })
+                                              }
+                                            >
+                                              %
+                                            </button>
+                                          </div>
+                                        </div>
+                                        <div className="currency-input-wrap">
+                                          <span className="currency-symbol" aria-hidden="true">
+                                            {entry.discountMode === 'taka' ? '৳' : '%'}
+                                          </span>
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            value={entry.discount}
+                                            onChange={(e) =>
+                                              updateSellEntry(entry.entryId, {
+                                                discount:
+                                                  entry.discountMode === 'percent'
+                                                    ? sanitizePercentage(e.target.value)
+                                                    : sanitizeDecimalOrHyphen(e.target.value),
+                                              })
+                                            }
+                                            placeholder="0"
+                                          />
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="sell-entry-totals">
+                                      <span>
+                                        Total: <strong>{formatTakaCell(amounts.total || '-')}</strong>
+                                      </span>
+                                      <span>
+                                        After discount:{' '}
+                                        <strong className="analytics-sold-cell">
+                                          {formatTakaCell(amounts.final || '-')}
+                                        </strong>
+                                      </span>
+                                    </div>
+                                  </>
                                 )}
                               </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="compact-grid-3">
-                          <label className="auth-field">
-                            <span>Product Name *</span>
-                            <input
-                              type="text"
-                              className="readonly-input"
-                              value={sellProductName}
-                              placeholder="Auto-filled"
-                              readOnly
-                              required
-                            />
-                          </label>
-
-                          <label className="auth-field">
-                            <span>Size *</span>
-                            <select
-                              className="auth-select"
-                              value={sellProductSize}
-                              onChange={(e) => {
-                                setSellProductSize(e.target.value);
-                                setSellFormError('');
-                                setSellFormMessage('');
-                              }}
-                              required
-                            >
-                              <option value="">
-                                {sellAvailableSizes.length > 0 ? 'Select size' : 'No sizes'}
-                              </option>
-                              {sellAvailableSizes.map((sizeOpt) => (
-                                <option key={sizeOpt} value={sizeOpt}>
-                                  {sizeOpt}
-                                </option>
-                              ))}
-                              <option value="-">- (No size)</option>
-                            </select>
-                          </label>
-
-                          <label className="auth-field">
-                            <span>Color *</span>
-                            <select
-                              className="auth-select"
-                              value={sellProductColor}
-                              onChange={(e) => {
-                                setSellProductColor(e.target.value);
-                                setSellFormError('');
-                                setSellFormMessage('');
-                              }}
-                              required
-                            >
-                              <option value="">
-                                {sellAvailableColors.length > 0 ? 'Select color' : 'No colors'}
-                              </option>
-                              {sellAvailableColors.map((colorOpt) => (
-                                <option key={colorOpt} value={colorOpt}>
-                                  {colorOpt}
-                                </option>
-                              ))}
-                              <option value="-">- (No color)</option>
-                            </select>
-                          </label>
-                        </div>
-
-                        <div className="compact-grid-3">
-                          <div className="auth-field">
-                            <div className="field-label-row">
-                              <span>Selling Price *</span>
-                              {storedSellingPricesForSelected.length > 0 && (
-                                <div className="stored-price-pills">
-                                  {storedSellingPricesForSelected.map((storedPrice) => (
-                                    <button
-                                      key={storedPrice}
-                                      type="button"
-                                      className="stored-price-pill"
-                                      onClick={() => {
-                                        setSellSellingPrice(storedPrice);
-                                        setSellFormError('');
-                                        setSellFormMessage('');
-                                      }}
-                                    >
-                                      ৳ {storedPrice}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                            <div className="currency-input-wrap">
-                              <span className="currency-symbol" aria-hidden="true">
-                                ৳
-                              </span>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                value={sellSellingPrice}
-                                onChange={(e) => {
-                                  setSellSellingPrice(sanitizeDecimalOrHyphen(e.target.value));
-                                  setSellFormError('');
-                                  setSellFormMessage('');
-                                }}
-                                placeholder="Price"
-                                required
-                              />
-                            </div>
-                          </div>
-
-                          <label className="auth-field">
-                            <div className="field-label-row">
-                              <span>Quantity *</span>
-                              {sellProductName &&
-                                (() => {
-                                  const avail = getAvailableStockForProduct(sellProductName);
-                                  const entered = Number(sellProductQuantity.trim());
-                                  const isOver =
-                                    avail <= 0 ||
-                                    (sellProductQuantity.trim() !== '' &&
-                                      Number.isFinite(entered) &&
-                                      entered > avail);
-                                  return (
-                                    <span
-                                      className={`client-due-pill ${
-                                        isOver ? 'client-due-pill-red' : 'client-due-pill-green'
-                                      }`}
-                                    >
-                                      Stock: {avail}
-                                    </span>
-                                  );
-                                })()}
-                            </div>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={sellProductQuantity}
-                              onChange={(e) => {
-                                setSellProductQuantity(sanitizeNumericOrHyphen(e.target.value));
-                                setSellFormError('');
-                                setSellFormMessage('');
-                              }}
-                              placeholder="Enter qty"
-                              required
-                            />
-                          </label>
-
-                          <label className="auth-field">
-                            <span>Date *</span>
-                            <input
-                              type="date"
-                              value={sellDate}
-                              onChange={(e) => {
-                                setSellDate(e.target.value);
-                                setSellFormError('');
-                                setSellFormMessage('');
-                              }}
-                              required
-                            />
-                          </label>
-                        </div>
-
-                        <div className="compact-grid-3">
-                          <div className="auth-field">
-                            <div className="field-label-row">
-                              <span>Discount *</span>
-                              <div className="unit-toggle" role="group" aria-label="Discount unit">
-                                <button
-                                  type="button"
-                                  className={`unit-toggle-btn ${
-                                    sellDiscountMode === 'taka' ? 'active' : ''
-                                  }`}
-                                  onClick={() => {
-                                    setSellDiscountMode('taka');
-                                    setSellFormError('');
-                                  }}
-                                >
-                                  ৳
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`unit-toggle-btn ${
-                                    sellDiscountMode === 'percent' ? 'active' : ''
-                                  }`}
-                                  onClick={() => {
-                                    setSellDiscountMode('percent');
-                                    setSellFormError('');
-                                  }}
-                                >
-                                  %
-                                </button>
-                              </div>
-                            </div>
-                            <div className="currency-input-wrap">
-                              <span className="currency-symbol" aria-hidden="true">
-                                {sellDiscountMode === 'taka' ? '৳' : '%'}
-                              </span>
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                value={sellDiscount}
-                                onChange={(e) => {
-                                  const cleaned =
-                                    sellDiscountMode === 'percent'
-                                      ? e.target.value.trim() === '-'
-                                        ? '-'
-                                        : sanitizePercentage(e.target.value)
-                                      : sanitizeDecimalOrHyphen(e.target.value);
-                                  setSellDiscount(cleaned);
-                                  setSellFormError('');
-                                  setSellFormMessage('');
-                                }}
-                                placeholder={sellDiscountMode === 'taka' ? '0, 50' : '0 - 100'}
-                                required
-                              />
-                            </div>
-                          </div>
-
-                          <label className="auth-field">
-                            <span>Total Price *</span>
-                            <div className="currency-input-wrap">
-                              <span className="currency-symbol" aria-hidden="true">
-                                ৳
-                              </span>
-                              <input
-                                type="text"
-                                className="readonly-input"
-                                value={computedSellTotalPrice}
-                                placeholder="Auto"
-                                readOnly
-                                required
-                              />
-                            </div>
-                          </label>
-
-                          <label className="auth-field">
-                            <span>Final After Discount</span>
-                            <div className="currency-input-wrap">
-                              <span className="currency-symbol" aria-hidden="true">
-                                ৳
-                              </span>
-                              <input
-                                type="text"
-                                className="readonly-input"
-                                value={computedSellPriceAfterDiscount || computedSellTotalPrice}
-                                placeholder="Auto"
-                                readOnly
-                              />
-                            </div>
-                          </label>
+                            );
+                          })}
                         </div>
 
                         <div className="sell-due-box">
                           <div className="purchase-subsection-header">
-                            <h4 className="sell-due-title">Payment &amp; Due</h4>
+                            <h4 className="sell-due-title">Checkout</h4>
                           </div>
-                          {(() => {
-                            const finalStr =
-                              computedSellPriceAfterDiscount || computedSellTotalPrice;
-                            const finalNum = Number(finalStr);
-                            const paidStr = sellPaidNow.trim();
-                            const paidNum =
-                              paidStr && paidStr !== '-' ? Number(paidStr) : finalNum;
-                            const dueVal =
-                              Number.isFinite(finalNum) && Number.isFinite(paidNum)
-                                ? roundTwo(Math.max(0, finalNum - paidNum))
-                                : '';
-                            const hasDue = dueVal !== '' && Number(dueVal) > 0;
-                            return (
-                              <div className="compact-grid-3">
-                                <label className="auth-field">
-                                  <span>Paid Now (optional)</span>
-                                  <div className="currency-input-wrap">
-                                    <span className="currency-symbol" aria-hidden="true">
-                                      ৳
-                                    </span>
-                                    <input
-                                      type="text"
-                                      inputMode="decimal"
-                                      value={sellPaidNow}
-                                      onChange={(e) => {
-                                        setSellPaidNow(sanitizeDecimalOrHyphen(e.target.value));
-                                        setSellFormError('');
-                                        setSellFormMessage('');
-                                      }}
-                                      placeholder="Full if blank"
-                                    />
-                                  </div>
-                                </label>
+                          <div className="compact-grid-3">
+                            <label className="auth-field">
+                              <span>Date</span>
+                              <input
+                                type="date"
+                                value={sellDate}
+                                onChange={(e) => {
+                                  setSellDate(e.target.value);
+                                  setSellFormError('');
+                                  setSellFormMessage('');
+                                }}
+                              />
+                            </label>
 
-                                <label className="auth-field">
-                                  <span>Due Amount</span>
-                                  <div className="currency-input-wrap">
-                                    <span className="currency-symbol" aria-hidden="true">
-                                      ৳
-                                    </span>
-                                    <input
-                                      type="text"
-                                      className={`readonly-input ${
-                                        hasDue ? 'due-alert-input' : ''
-                                      }`}
-                                      value={dueVal}
-                                      placeholder="0"
-                                      readOnly
-                                    />
-                                  </div>
-                                </label>
-
-                                <label className="auth-field">
-                                  <span>Payment Status</span>
-                                  <input
-                                    type="text"
-                                    className={`readonly-input ${
-                                      hasDue ? 'due-alert-input' : 'paid-ok-input'
-                                    }`}
-                                    value={
-                                      !Number.isFinite(finalNum) || !finalStr
-                                        ? '-'
-                                        : hasDue
-                                          ? 'Due'
-                                          : 'Full Paid'
-                                    }
-                                    readOnly
-                                  />
-                                </label>
+                            <label className="auth-field">
+                              <span>Paid Now (optional)</span>
+                              <div className="currency-input-wrap">
+                                <span className="currency-symbol" aria-hidden="true">
+                                  ৳
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={sellPaidNow}
+                                  onChange={(e) => {
+                                    setSellPaidNow(sanitizeDecimalOrHyphen(e.target.value));
+                                    setSellFormError('');
+                                    setSellFormMessage('');
+                                  }}
+                                  placeholder="Full if blank"
+                                />
                               </div>
-                            );
-                          })()}
+                            </label>
+
+                            <label className="auth-field">
+                              <span>Due Amount</span>
+                              <div className="currency-input-wrap">
+                                <span className="currency-symbol" aria-hidden="true">
+                                  ৳
+                                </span>
+                                <input
+                                  type="text"
+                                  className={`readonly-input ${
+                                    Number.isFinite(sellOrderDue) && sellOrderDue > 0
+                                      ? 'due-alert-input'
+                                      : 'paid-ok-input'
+                                  }`}
+                                  value={Number.isFinite(sellOrderDue) ? roundTwo(sellOrderDue) : ''}
+                                  readOnly
+                                />
+                              </div>
+                            </label>
+                          </div>
+
+                          <div className="sell-order-summary">
+                            <div>
+                              <span>Subtotal</span>
+                              <strong>{formatTakaCell(roundTwo(sellOrderSubtotal))}</strong>
+                            </div>
+                            <div>
+                              <span>Discount</span>
+                              <strong>{formatTakaCell(roundTwo(sellOrderDiscount))}</strong>
+                            </div>
+                            <div className="sell-order-grand">
+                              <span>Grand Total</span>
+                              <strong>{formatTakaCell(roundTwo(sellOrderGrandTotal))}</strong>
+                            </div>
+                          </div>
                         </div>
 
                         {sellProductExtraFields.length > 0 && (
