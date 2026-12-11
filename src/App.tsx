@@ -147,6 +147,8 @@ interface SaleRecord {
   paidAmount?: string;
   dueAmount?: string;
   duePayments?: DuePaymentEntry[];
+  groupId?: string;
+  lineIndex?: number;
   extraFields: CustomField[];
   createdAt: string;
 }
@@ -209,6 +211,7 @@ interface ExpenseRecord {
 }
 
 interface InvoiceProductItem {
+  productId?: string;
   productName: string;
   size: string;
   color: string;
@@ -433,6 +436,26 @@ function createEmptyField(): CustomField {
     name: '',
     value: '',
   };
+}
+
+interface PurchaseInvoiceDraftItem {
+  key: string;
+  origIndex: number;
+  productName: string;
+  size: string;
+  color: string;
+  purchasePrice: string;
+  purchaseQuantity: string;
+}
+
+interface PurchaseInvoiceDraft {
+  invoiceId: string;
+  date: string;
+  dealerName: string;
+  dealerPhone: string;
+  dealerCompany: string;
+  discountPercent: string;
+  items: PurchaseInvoiceDraftItem[];
 }
 
 interface SellFormEntry {
@@ -1152,8 +1175,109 @@ function formatSellDiscountLabel(sale: SaleRecord): string {
   return sale.discountMode === 'percent' ? `${val}%` : `৳ ${val}`;
 }
 
-function buildSellInvoiceDocumentHtml(sale: SaleRecord): string {
-  const clientExtrasHtml = sale.clientExtraFields
+function getSaleGroupKey(sale: SaleRecord): string {
+  return sale.groupId || sale.id;
+}
+
+interface SellInvoiceGroup {
+  key: string;
+  invoiceNumber: string;
+  date: string;
+  clientId: string;
+  clientName: string;
+  clientPhone: string;
+  clientEmail: string;
+  clientExtraFields: CustomField[];
+  lines: SaleRecord[];
+  totalQty: number;
+  total: number;
+  final: number;
+  discount: number;
+  paid: number;
+  due: number;
+  createdAt: string;
+}
+
+function parseMoney(value: string | undefined): number {
+  const n = Number((value ?? '').trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+function getSaleLineFinal(sale: SaleRecord): number {
+  const raw =
+    sale.priceAfterDiscount && sale.priceAfterDiscount !== '-'
+      ? sale.priceAfterDiscount
+      : sale.totalPrice && sale.totalPrice !== '-'
+        ? sale.totalPrice
+        : computeTotalCost(sale.sellingPrice, sale.quantity);
+  return parseMoney(raw);
+}
+
+// Sale lines that were sold together share a groupId (one invoice). Older sales are their own group.
+function buildSellInvoiceGroups(salesList: SaleRecord[]): SellInvoiceGroup[] {
+  const map = new Map<string, SellInvoiceGroup>();
+  const order: string[] = [];
+  for (const sale of salesList) {
+    const key = getSaleGroupKey(sale);
+    let group = map.get(key);
+    if (!group) {
+      group = {
+        key,
+        invoiceNumber: sale.invoiceNumber,
+        date: sale.date,
+        clientId: sale.clientId,
+        clientName: sale.clientName,
+        clientPhone: sale.clientPhone,
+        clientEmail: sale.clientEmail,
+        clientExtraFields: sale.clientExtraFields ?? [],
+        lines: [],
+        totalQty: 0,
+        total: 0,
+        final: 0,
+        discount: 0,
+        paid: 0,
+        due: 0,
+        createdAt: sale.createdAt,
+      };
+      map.set(key, group);
+      order.push(key);
+    }
+    group.lines.push(sale);
+  }
+  return order.map((key) => {
+    const group = map.get(key)!;
+    group.lines.sort((a, b) => (a.lineIndex ?? 0) - (b.lineIndex ?? 0));
+    for (const line of group.lines) {
+      const q = Number(line.quantity.trim());
+      if (Number.isFinite(q) && q > 0) group.totalQty += q;
+      const total = parseMoney(line.totalPrice || computeTotalCost(line.sellingPrice, line.quantity));
+      const final = getSaleLineFinal(line);
+      group.total += total;
+      group.final += final;
+      const due = parseMoney(line.dueAmount ?? '0');
+      group.due += due > 0 ? due : 0;
+      group.paid += line.paidAmount !== undefined ? parseMoney(line.paidAmount) : final;
+    }
+    group.total = Math.round(group.total * 100) / 100;
+    group.final = Math.round(group.final * 100) / 100;
+    group.discount = Math.round((group.total - group.final) * 100) / 100;
+    group.paid = Math.round(group.paid * 100) / 100;
+    group.due = Math.round(group.due * 100) / 100;
+    return group;
+  });
+}
+
+function getNextSellInvoiceNumber(salesList: SaleRecord[]): string {
+  let max = 0;
+  for (const sale of salesList) {
+    const m = /^SINV-(\d+)$/.exec(sale.invoiceNumber.trim());
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `SINV-${String(max + 1).padStart(4, '0')}`;
+}
+
+function buildSellInvoiceDocumentHtml(group: SellInvoiceGroup): string {
+  const clientExtrasHtml = group.clientExtraFields
     .filter((f) => f.name.trim() || f.value.trim())
     .map(
       (f) =>
@@ -1163,22 +1287,39 @@ function buildSellInvoiceDocumentHtml(sale: SaleRecord): string {
     )
     .join('');
 
-  const productExtras = sale.extraFields
-    .filter((f) => f.name.trim() || f.value.trim())
-    .map((f) => `${escapeHtml(f.name || 'Extra')}: ${escapeHtml(f.value || '-')}`)
-    .join(' | ');
-
-  const finalPrice = sale.priceAfterDiscount || sale.totalPrice;
+  const rowsHtml = group.lines
+    .map((sale, idx) => {
+      const productExtras = sale.extraFields
+        .filter((f) => f.name.trim() || f.value.trim())
+        .map((f) => `${escapeHtml(f.name || 'Extra')}: ${escapeHtml(f.value || '-')}`)
+        .join(' | ');
+      return `<tr>
+          <td class="num">${idx + 1}</td>
+          <td>
+            <strong>${escapeHtml(sale.productName)}</strong>
+            ${productExtras ? `<div class="sub">${productExtras}</div>` : ''}
+          </td>
+          <td>${escapeHtml(formatExcelCell(sale.size))}</td>
+          <td>${escapeHtml(formatExcelCell(sale.color))}</td>
+          <td>${escapeHtml(formatTakaCell(sale.sellingPrice))}</td>
+          <td>${escapeHtml(formatExcelCell(sale.quantity))}</td>
+          <td>${escapeHtml(formatSellDiscountLabel(sale))}</td>
+          <td class="right"><strong>${escapeHtml(
+            formatTakaCell(sale.priceAfterDiscount || sale.totalPrice)
+          )}</strong></td>
+        </tr>`;
+    })
+    .join('');
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Sell Invoice ${escapeHtml(sale.invoiceNumber)} - Axelon</title>
+  <title>Sell Invoice ${escapeHtml(group.invoiceNumber)} - Axelon</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #0f172a; padding: 32px; background: #ffffff; }
-    .invoice { max-width: 780px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
+    .invoice { max-width: 820px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
     .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 20px; border-bottom: 2px solid #0f172a; margin-bottom: 20px; }
     .brand { display: flex; align-items: center; gap: 10px; }
     .brand-box { width: 34px; height: 34px; border-radius: 8px; background: linear-gradient(135deg, #0c234b 0%, #1d4ed8 55%, #38bdf8 100%); color: #fff; font-weight: 800; font-size: 18px; display: flex; align-items: center; justify-content: center; }
@@ -1210,23 +1351,24 @@ function buildSellInvoiceDocumentHtml(sale: SaleRecord): string {
       </div>
       <div class="meta">
         <div><strong>SELL INVOICE</strong></div>
-        <div>Invoice No: <strong>${escapeHtml(sale.invoiceNumber)}</strong></div>
-        <div>Date: ${escapeHtml(formatExcelCell(sale.date))}</div>
+        <div>Invoice No: <strong>${escapeHtml(group.invoiceNumber)}</strong></div>
+        <div>Date: ${escapeHtml(formatExcelCell(group.date))}</div>
       </div>
     </div>
 
     <div class="info-grid">
       <div class="info-box">
         <h3>Client Information</h3>
-        <div><span class="label">Client Name:</span> ${escapeHtml(formatExcelCell(sale.clientName))}</div>
-        <div><span class="label">Phone:</span> ${escapeHtml(formatExcelCell(sale.clientPhone))}</div>
-        <div><span class="label">Email:</span> ${escapeHtml(formatExcelCell(sale.clientEmail))}</div>
+        <div><span class="label">Client Name:</span> ${escapeHtml(formatExcelCell(group.clientName))}</div>
+        <div><span class="label">Phone:</span> ${escapeHtml(formatExcelCell(group.clientPhone))}</div>
+        <div><span class="label">Email:</span> ${escapeHtml(formatExcelCell(group.clientEmail))}</div>
         ${clientExtrasHtml}
       </div>
       <div class="info-box">
         <h3>Sale Details</h3>
-        <div><span class="label">Sale Date:</span> ${escapeHtml(formatExcelCell(sale.date))}</div>
-        <div><span class="label">Quantity Sold:</span> ${escapeHtml(formatExcelCell(sale.quantity))}</div>
+        <div><span class="label">Sale Date:</span> ${escapeHtml(formatExcelCell(group.date))}</div>
+        <div><span class="label">Products:</span> ${group.lines.length}</div>
+        <div><span class="label">Total Quantity:</span> ${group.totalQty}</div>
       </div>
     </div>
 
@@ -1239,37 +1381,27 @@ function buildSellInvoiceDocumentHtml(sale: SaleRecord): string {
           <th>Color</th>
           <th>Selling Price</th>
           <th>Qty</th>
-          <th class="right">Total Price</th>
+          <th>Discount</th>
+          <th class="right">Final Price</th>
         </tr>
       </thead>
-      <tbody>
-        <tr>
-          <td class="num">1</td>
-          <td>
-            <strong>${escapeHtml(sale.productName)}</strong>
-            ${productExtras ? `<div class="sub">${productExtras}</div>` : ''}
-          </td>
-          <td>${escapeHtml(formatExcelCell(sale.size))}</td>
-          <td>${escapeHtml(formatExcelCell(sale.color))}</td>
-          <td>${escapeHtml(formatTakaCell(sale.sellingPrice))}</td>
-          <td>${escapeHtml(formatExcelCell(sale.quantity))}</td>
-          <td class="right"><strong>${escapeHtml(formatTakaCell(sale.totalPrice))}</strong></td>
-        </tr>
-      </tbody>
+      <tbody>${rowsHtml}</tbody>
     </table>
 
     <div class="totals">
-      <div class="total-row"><span>Total Price</span><span>${escapeHtml(formatTakaCell(sale.totalPrice))}</span></div>
-      <div class="total-row"><span>Discount</span><span>${escapeHtml(formatSellDiscountLabel(sale))}</span></div>
-      <div class="total-row final"><span>Price After Discount</span><span>${escapeHtml(formatTakaCell(finalPrice))}</span></div>
+      <div class="total-row"><span>Total Price</span><span>${escapeHtml(formatTakaCell(roundTwo(group.total)))}</span></div>
+      <div class="total-row"><span>Discount</span><span>${escapeHtml(formatTakaCell(roundTwo(group.discount)))}</span></div>
+      <div class="total-row final"><span>Grand Total</span><span>${escapeHtml(formatTakaCell(roundTwo(group.final)))}</span></div>
+      <div class="total-row"><span>Paid</span><span>${escapeHtml(formatTakaCell(roundTwo(group.paid)))}</span></div>
+      <div class="total-row"><span>Due</span><span>${escapeHtml(formatTakaCell(roundTwo(group.due)))}</span></div>
     </div>
   </div>
 </body>
 </html>`;
 }
 
-function printSellInvoiceDocument(sale: SaleRecord): void {
-  const html = buildSellInvoiceDocumentHtml(sale);
+function printSellInvoiceDocument(group: SellInvoiceGroup): void {
+  const html = buildSellInvoiceDocumentHtml(group);
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
@@ -1299,13 +1431,13 @@ function printSellInvoiceDocument(sale: SaleRecord): void {
   }, 150);
 }
 
-function downloadSellInvoiceDocument(sale: SaleRecord): void {
-  const html = buildSellInvoiceDocumentHtml(sale);
+function downloadSellInvoiceDocument(group: SellInvoiceGroup): void {
+  const html = buildSellInvoiceDocumentHtml(group);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${sale.invoiceNumber}.html`;
+  link.download = `${group.invoiceNumber}.html`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -1428,6 +1560,8 @@ export default function App() {
   const [invoicesAction, setInvoicesAction] = useState<'delete' | null>(null);
   const [congratsInvoice, setCongratsInvoice] = useState<PurchaseInvoice | null>(null);
   const [activeInvoicePopup, setActiveInvoicePopup] = useState<PurchaseInvoice | null>(null);
+  const [purchaseInvoiceDraft, setPurchaseInvoiceDraft] = useState<PurchaseInvoiceDraft | null>(null);
+  const [purchaseInvoiceEditError, setPurchaseInvoiceEditError] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(AUTH_STORAGE_KEY);
@@ -1505,8 +1639,9 @@ export default function App() {
     'sell-product' | 'sell-invoices' | 'clients' | null
   >(null);
   const [sellInvoicesAction, setSellInvoicesAction] = useState<'delete' | null>(null);
-  const [congratsSellInvoice, setCongratsSellInvoice] = useState<SaleRecord | null>(null);
-  const [activeSellInvoicePopup, setActiveSellInvoicePopup] = useState<SaleRecord | null>(null);
+  const [congratsSellInvoice, setCongratsSellInvoice] = useState<string | null>(null);
+  const [activeSellInvoicePopup, setActiveSellInvoicePopup] = useState<string | null>(null);
+  const [editingSellGroupKey, setEditingSellGroupKey] = useState<string | null>(null);
 
   // Clients tab management state
   const [clientAction, setClientAction] = useState<'add' | 'edit' | 'delete' | null>(null);
@@ -3403,6 +3538,7 @@ export default function App() {
     let workingProducts = [...products];
     let hasEntryError = false;
     const purchasedRequiredIds = new Set<string>();
+    const savedPurchaseProductIds: string[] = [];
     const updatedEntries = purchaseProductEntries.map((entry, idx) => {
       const earlierDuplicateIndex = purchaseProductEntries.findIndex(
         (other, otherIdx) => otherIdx < idx && isSamePurchaseProductEntry(other, entry)
@@ -3434,6 +3570,7 @@ export default function App() {
         return { ...entry, error: result.error ?? 'Invalid product details.', message: '' };
       }
       const saved = result.product;
+      savedPurchaseProductIds[idx] = saved.id;
       workingProducts = [...workingProducts, saved];
       if (entry.requiredProductId) {
         purchasedRequiredIds.add(entry.requiredProductId);
@@ -3477,7 +3614,8 @@ export default function App() {
         }
 
         // Automatically create & save Purchase Invoice (excluding selling price & profit details)
-        const invoiceItems: InvoiceProductItem[] = purchaseProductEntries.map((entry) => ({
+        const invoiceItems: InvoiceProductItem[] = purchaseProductEntries.map((entry, idx) => ({
+          productId: savedPurchaseProductIds[idx],
           productName: entry.productName.trim(),
           size: entry.size.trim(),
           color: entry.color.trim(),
@@ -3546,11 +3684,279 @@ export default function App() {
         if (activeInvoicePopup?.id === invoiceId) {
           setActiveInvoicePopup(null);
         }
+        if (purchaseInvoiceDraft?.invoiceId === invoiceId) {
+          setPurchaseInvoiceDraft(null);
+        }
         if (congratsInvoice?.id === invoiceId) {
           setCongratsInvoice(null);
         }
       },
       { confirmLabel: 'Delete', variant: 'danger' }
+    );
+  };
+
+  // ===================== Edit Purchase Invoice =====================
+  const normalizeText = (v: string | undefined) => (v ?? '').trim().toLowerCase();
+
+  // Finds the product record (All Products) that was created for an invoice item
+  const findLinkedProductIds = (inv: PurchaseInvoice): (string | null)[] => {
+    const claimed = new Set<string>();
+    return inv.items.map((item) => {
+      if (item.productId && products.some((p) => p.id === item.productId)) {
+        claimed.add(item.productId);
+        return item.productId;
+      }
+      const match = products.find(
+        (p) =>
+          !claimed.has(p.id) &&
+          normalizeText(p.productName) === normalizeText(item.productName) &&
+          normalizeText(p.size) === normalizeText(item.size) &&
+          normalizeText(p.color) === normalizeText(item.color) &&
+          normalizeText(p.price) === normalizeText(item.purchasePrice) &&
+          normalizeText(p.purchaseQuantity) === normalizeText(item.purchaseQuantity) &&
+          normalizeText(p.date) === normalizeText(inv.date) &&
+          (!p.dealerName || normalizeText(p.dealerName) === normalizeText(inv.dealer.dealerName))
+      );
+      if (match) {
+        claimed.add(match.id);
+        return match.id;
+      }
+      return null;
+    });
+  };
+
+  const handleStartEditPurchaseInvoice = (inv: PurchaseInvoice) => {
+    setPurchaseInvoiceEditError('');
+    setPurchaseInvoiceDraft({
+      invoiceId: inv.id,
+      date: inv.date,
+      dealerName: inv.dealer.dealerName,
+      dealerPhone: inv.dealer.phoneNumber,
+      dealerCompany: inv.dealer.company,
+      discountPercent: inv.discountPercent ?? '',
+      items: inv.items.map((item, idx) => ({
+        key: `${inv.id}-${idx}-${Date.now()}`,
+        origIndex: idx,
+        productName: item.productName,
+        size: item.size,
+        color: item.color,
+        purchasePrice: item.purchasePrice,
+        purchaseQuantity: item.purchaseQuantity,
+      })),
+    });
+  };
+
+  const updatePurchaseDraftItem = (key: string, patch: Partial<PurchaseInvoiceDraftItem>) => {
+    setPurchaseInvoiceDraft((prev) =>
+      prev
+        ? { ...prev, items: prev.items.map((it) => (it.key === key ? { ...it, ...patch } : it)) }
+        : prev
+    );
+    setPurchaseInvoiceEditError('');
+  };
+
+  const removePurchaseDraftItem = (key: string) => {
+    setPurchaseInvoiceDraft((prev) =>
+      prev && prev.items.length > 1
+        ? { ...prev, items: prev.items.filter((it) => it.key !== key) }
+        : prev
+    );
+    setPurchaseInvoiceEditError('');
+  };
+
+  const purchaseDraftTotals = (() => {
+    if (!purchaseInvoiceDraft) return { subtotal: 0, after: '', perUnit: '', units: 0 };
+    let subtotal = 0;
+    let units = 0;
+    for (const it of purchaseInvoiceDraft.items) {
+      const t = Number(computeTotalCost(it.purchasePrice, it.purchaseQuantity));
+      if (Number.isFinite(t)) subtotal += t;
+      const q = Number(it.purchaseQuantity.trim());
+      if (Number.isFinite(q) && q > 0) units += q;
+    }
+    subtotal = Math.round(subtotal * 100) / 100;
+    const d = purchaseInvoiceDraft.discountPercent.trim();
+    const after = computePriceAfterDiscount(subtotal, d || '0') || roundTwo(subtotal);
+    const dNum = Number(d);
+    const perUnit =
+      d && Number.isFinite(dNum) && units > 0 ? roundTwo((subtotal * dNum) / 100 / units) : '';
+    return { subtotal, after, perUnit, units };
+  })();
+
+  const handleSavePurchaseInvoiceEdit = () => {
+    const draft = purchaseInvoiceDraft;
+    if (!draft) return;
+    const inv = invoices.find((i) => i.id === draft.invoiceId);
+    if (!inv) return;
+
+    const reasons: string[] = [];
+    if (!draft.date.trim()) reasons.push('Date is required.');
+    if (!draft.dealerName.trim()) reasons.push('Dealer Name is required (use "-" if none).');
+    const dStr = draft.discountPercent.trim();
+    if (dStr && dStr !== '-') {
+      const d = Number(dStr);
+      if (!Number.isFinite(d) || d < 0 || d > 100) reasons.push('Discount must be between 0 and 100%.');
+    }
+    draft.items.forEach((it, idx) => {
+      const label = `Product ${idx + 1}${it.productName.trim() ? ` (${it.productName.trim()})` : ''}`;
+      if (!it.productName.trim()) reasons.push(`${label}: Product Name is required.`);
+      if (!it.size.trim()) reasons.push(`${label}: Size is required (use "-" if none).`);
+      if (!it.color.trim()) reasons.push(`${label}: Color is required (use "-" if none).`);
+      const price = Number(it.purchasePrice.trim());
+      if (!it.purchasePrice.trim() || !Number.isFinite(price) || price < 0)
+        reasons.push(`${label}: Purchase Price must be a valid number.`);
+      const q = Number(it.purchaseQuantity.trim());
+      if (!Number.isFinite(q) || q <= 0 || !Number.isInteger(q))
+        reasons.push(`${label}: Quantity must be a whole number greater than 0.`);
+    });
+    if (reasons.length > 0) {
+      setPurchaseInvoiceEditError(`Changes can't be saved — reasons:\n• ${reasons.join('\n• ')}`);
+      return;
+    }
+
+    const linkedIds = findLinkedProductIds(inv);
+    const keptOrigIndexes = new Set(draft.items.map((it) => it.origIndex));
+    const removedProductIds = new Set(
+      linkedIds.filter((id, idx): id is string => !!id && !keptOrigIndexes.has(idx))
+    );
+    const discount = dStr && dStr !== '-' ? dStr : '0';
+    const updatesById = new Map<string, PurchaseInvoiceDraftItem>();
+    draft.items.forEach((it) => {
+      const id = linkedIds[it.origIndex];
+      if (id) updatesById.set(id, it);
+    });
+
+    const nextProducts: Product[] = [];
+    for (const p of products) {
+      if (removedProductIds.has(p.id)) continue;
+      const it = updatesById.get(p.id);
+      if (!it) {
+        nextProducts.push(p);
+        continue;
+      }
+      const price = it.purchasePrice.trim();
+      const qty = it.purchaseQuantity.trim();
+      const totalCost = computeTotalCost(price, qty);
+      const pricing = computePricingFromSellingPrice(price, p.sellingPrice, qty, discount);
+      const pNum = Number(price);
+      const dNum = Number(discount);
+      nextProducts.push({
+        ...p,
+        productName: it.productName.trim(),
+        size: it.size.trim(),
+        color: it.color.trim(),
+        price,
+        purchaseQuantity: qty,
+        totalCost,
+        discountPercent: dStr && dStr !== '-' ? dStr : p.discountPercent,
+        discountPerUnit:
+          Number.isFinite(pNum) && Number.isFinite(dNum) ? roundTwo((pNum * dNum) / 100) : p.discountPerUnit,
+        priceAfterDiscount:
+          computePriceAfterDiscount(Number(totalCost), discount) || p.priceAfterDiscount,
+        profit: pricing.profitAmount || p.profit,
+        profitPercent: pricing.profitPercent || p.profitPercent,
+        profitPerUnit: pricing.profitPerUnitAmount || p.profitPerUnit,
+        date: draft.date.trim(),
+        dealerName: draft.dealerName.trim(),
+        dealerPhone: draft.dealerPhone.trim(),
+        dealerCompany: draft.dealerCompany.trim(),
+      });
+    }
+
+    // Stock check: never let purchased quantity drop below what has already been sold
+    const names = new Set<string>();
+    inv.items.forEach((it) => names.add(normalizeText(it.productName)));
+    draft.items.forEach((it) => names.add(normalizeText(it.productName)));
+    const stockProblems: string[] = [];
+    for (const name of names) {
+      if (!name) continue;
+      const purchased = nextProducts.reduce((sum, p) => {
+        if (normalizeText(p.productName) !== name) return sum;
+        const q = Number((p.purchaseQuantity ?? '').trim());
+        return Number.isFinite(q) && q > 0 ? sum + q : sum;
+      }, 0);
+      const sold = sales.reduce((sum, s) => {
+        if (normalizeText(s.productName) !== name) return sum;
+        const q = Number((s.quantity ?? '').trim());
+        return Number.isFinite(q) && q > 0 ? sum + q : sum;
+      }, 0);
+      if (sold > purchased) {
+        const display =
+          products.find((p) => normalizeText(p.productName) === name)?.productName ?? name;
+        stockProblems.push(
+          `${display}: ${sold} units are already sold, but after this change only ${purchased} would be purchased.`
+        );
+      }
+    }
+    if (stockProblems.length > 0) {
+      setPurchaseInvoiceEditError(
+        `Changes can't be saved — reasons:\n• ${stockProblems.join('\n• ')}`
+      );
+      return;
+    }
+
+    const nextItems: InvoiceProductItem[] = draft.items.map((it) => {
+      const original = inv.items[it.origIndex];
+      return {
+        productId: linkedIds[it.origIndex] ?? original?.productId,
+        productName: it.productName.trim(),
+        size: it.size.trim(),
+        color: it.color.trim(),
+        purchasePrice: it.purchasePrice.trim(),
+        purchaseQuantity: it.purchaseQuantity.trim(),
+        totalCost: computeTotalCost(it.purchasePrice, it.purchaseQuantity),
+        extraFields: original?.extraFields ?? [],
+      };
+    });
+    const updatedInvoice: PurchaseInvoice = {
+      ...inv,
+      date: draft.date.trim(),
+      dealer: {
+        ...inv.dealer,
+        dealerName: draft.dealerName.trim(),
+        phoneNumber: draft.dealerPhone.trim(),
+        company: draft.dealerCompany.trim(),
+      },
+      items: nextItems,
+      totalPrice: roundTwo(purchaseDraftTotals.subtotal),
+      discountPercent: dStr,
+      discountPerUnit: purchaseDraftTotals.perUnit,
+      priceAfterDiscount: purchaseDraftTotals.after,
+    };
+
+    const linkedCount = updatesById.size + removedProductIds.size;
+    requestConfirmation(
+      'Confirm Invoice Changes',
+      `Save changes to purchase invoice ${inv.invoiceNumber}? ${
+        linkedCount > 0
+          ? `${linkedCount} matching ${linkedCount === 1 ? 'product' : 'products'} in All Products will be updated${
+              removedProductIds.size > 0 ? ' (removed lines are deleted from All Products)' : ''
+            } so stock stays correct.`
+          : 'No matching products were found in All Products, so only the invoice will change.'
+      }`,
+      () => {
+        const nextInvoices = invoices.map((i) => (i.id === inv.id ? updatedInvoice : i));
+        setInvoices(nextInvoices);
+        localStorage.setItem(INVOICES_STORAGE_KEY, JSON.stringify(nextInvoices));
+        setProducts(nextProducts);
+        localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(nextProducts));
+        setActiveInvoicePopup(updatedInvoice);
+        setPurchaseInvoiceDraft(null);
+        setPurchaseInvoiceEditError('');
+      },
+      { confirmLabel: 'Save Changes' }
+    );
+  };
+
+  const handleCancelPurchaseInvoiceEdit = () => {
+    requestConfirmation(
+      'Cancel Editing',
+      'Discard your changes to this purchase invoice?',
+      () => {
+        setPurchaseInvoiceDraft(null);
+        setPurchaseInvoiceEditError('');
+      },
+      { confirmLabel: 'Discard Changes', variant: 'danger' }
     );
   };
 
@@ -4455,21 +4861,28 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
 
-    const nextClients = [...clients, newClient];
-    setClients(nextClients);
-    localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
+    requestConfirmation(
+      'Confirm Add Client',
+      `Add "${cleanName}" (${cleanPhone}) to your Clients list?`,
+      () => {
+        const nextClients = [...clients, newClient];
+        setClients(nextClients);
+        localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
 
-    setSellClientId(newClient.id);
-    setSellClientName(newClient.clientName);
-    setSellClientPhone(newClient.phoneNumber);
-    setSellClientEmail(newClient.email);
-    setSellClientExtraFields(newClient.extraFields.map((f) => ({ ...f })));
-    setSellClientSearch(`${newClient.phoneNumber} — ${newClient.clientName}`);
-    setSellClientError('');
-    setSellFormError('');
-    setSellFormMessage('Client added to Clients list and selected.');
-    setQuickAddClientOpen(false);
-    setQuickClientError('');
+        setSellClientId(newClient.id);
+        setSellClientName(newClient.clientName);
+        setSellClientPhone(newClient.phoneNumber);
+        setSellClientEmail(newClient.email);
+        setSellClientExtraFields(newClient.extraFields.map((f) => ({ ...f })));
+        setSellClientSearch(`${newClient.phoneNumber} — ${newClient.clientName}`);
+        setSellClientError('');
+        setSellFormError('');
+        setSellFormMessage('Client added to Clients list and selected.');
+        setQuickAddClientOpen(false);
+        setQuickClientError('');
+      },
+      { confirmLabel: 'Add Client' }
+    );
   };
 
   const handleAddSellClientExtraField = () => {
@@ -4547,6 +4960,31 @@ export default function App() {
       return Number.isFinite(q) && q > 0 ? sum + q : sum;
     }, 0);
     return Math.max(0, totalPurchased - totalSold);
+  };
+
+  // ===================== Sell invoices (one invoice per sale) =====================
+  const sellInvoiceGroups = buildSellInvoiceGroups(sales);
+  const editingSellGroup = editingSellGroupKey
+    ? sellInvoiceGroups.find((g) => g.key === editingSellGroupKey) ?? null
+    : null;
+  const activeSellInvoice = activeSellInvoicePopup
+    ? sellInvoiceGroups.find((g) => g.key === activeSellInvoicePopup) ?? null
+    : null;
+  const congratsSellGroup = congratsSellInvoice
+    ? sellInvoiceGroups.find((g) => g.key === congratsSellInvoice) ?? null
+    : null;
+
+  // Stock that can be sold on the form. While editing an invoice, its own quantities count as available.
+  const getSellableStock = (productName: string): number => {
+    const base = getAvailableStockForProduct(productName);
+    if (!editingSellGroup) return base;
+    const key = productName.trim().toLowerCase();
+    const returned = editingSellGroup.lines.reduce((sum, line) => {
+      if (line.productName.trim().toLowerCase() !== key) return sum;
+      const q = Number(line.quantity.trim());
+      return Number.isFinite(q) && q > 0 ? sum + q : sum;
+    }, 0);
+    return base + returned;
   };
 
   // ===================== Multi-product Sell Form =====================
@@ -4689,7 +5127,7 @@ export default function App() {
     else if (!Number.isFinite(qty) || qty <= 0 || !Number.isInteger(qty))
       problems.push('Quantity must be a whole number greater than 0.');
     else {
-      const available = getAvailableStockForProduct(entry.productName);
+      const available = getSellableStock(entry.productName);
       const usedByEarlierLines = all.reduce((sum, other, otherIdx) => {
         if (otherIdx >= index) return sum;
         if (normalizeToken(other.productName) !== normalizeToken(entry.productName)) return sum;
@@ -4888,153 +5326,7 @@ export default function App() {
     setSellFormMessage('');
   };
 
-  const handleSubmitSellForm = (e: FormEvent) => {
-    e.preventDefault();
-    setSellClientError('');
-    setSellFormError('');
-    setSellFormMessage('');
-    setSellSubmitAttempted(true);
-
-    const cleanClientName = sellClientName.trim() || '-';
-    const cleanClientPhone = sellClientPhone.trim() || '-';
-    const cleanClientEmail = sellClientEmail.trim() || '-';
-
-    if (!isValidNumericOrHyphen(cleanClientPhone)) {
-      setSellClientError('Phone Number must contain numbers only (or "-" if none).');
-      setSellFormError('Sale can\'t be confirmed — reason: client Phone Number is not valid.');
-      return;
-    }
-
-    const reasons: string[] = [];
-    sellEntries.forEach((entry, idx) => {
-      for (const problem of sellEntryProblems[idx]) {
-        reasons.push(`Product ${idx + 1}${entry.productName ? ` (${entry.productName})` : ''}: ${problem}`);
-      }
-    });
-
-    const cleanPaidNow = sellPaidNow.trim();
-    if (cleanPaidNow && cleanPaidNow !== '-') {
-      const paidNum = Number(cleanPaidNow);
-      if (!Number.isFinite(paidNum) || paidNum < 0) {
-        reasons.push('Paid Now must be a valid non-negative number.');
-      } else if (paidNum > sellOrderGrandTotal) {
-        reasons.push(
-          `Paid Now (${formatTakaCell(cleanPaidNow)}) cannot be more than the Grand Total (${formatTakaCell(
-            roundTwo(sellOrderGrandTotal)
-          )}).`
-        );
-      }
-    }
-    if (!sellDate.trim()) reasons.push('Date is required.');
-
-    if (reasons.length > 0) {
-      setSellFormError(
-        `Sale can't be confirmed — reason${reasons.length > 1 ? 's' : ''}:\n• ${reasons.join('\n• ')}`
-      );
-      return;
-    }
-
-    const cleanDate = sellDate.trim();
-    const cleanedClientExtras = sellClientExtraFields
-      .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
-      .filter((f) => f.name !== '' || f.value !== '');
-    const cleanedProductExtras = sellProductExtraFields
-      .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
-      .filter((f) => f.name !== '' || f.value !== '');
-
-    // Save / update the client
-    const existingClient = sellClientId
-      ? clients.find((c) => c.id === sellClientId)
-      : clients.find(
-          (c) => cleanClientPhone !== '-' && c.phoneNumber.trim() === cleanClientPhone
-        );
-    let savedClient: Client;
-    let nextClients: Client[];
-    if (existingClient) {
-      savedClient = {
-        ...existingClient,
-        clientName:
-          cleanClientName !== '-' ? cleanClientName : existingClient.clientName || '-',
-        phoneNumber: cleanClientPhone,
-        email: cleanClientEmail,
-        extraFields: cleanedClientExtras,
-      };
-      nextClients = clients.map((c) => (c.id === existingClient.id ? savedClient : c));
-    } else {
-      savedClient = {
-        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-        clientName: cleanClientName,
-        phoneNumber: cleanClientPhone,
-        email: cleanClientEmail,
-        extraFields: cleanedClientExtras,
-        createdAt: new Date().toISOString(),
-      };
-      nextClients = [...clients, savedClient];
-    }
-    setClients(nextClients);
-    localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
-
-    // Payment is applied to the products in order; any due stays on the last ones
-    let paidRemaining =
-      cleanPaidNow && cleanPaidNow !== '-' ? Number(cleanPaidNow) : sellOrderGrandTotal;
-    const nowIso = new Date().toISOString();
-    const newSales: SaleRecord[] = sellEntries.map((entry, idx) => {
-      const dbProduct = products.find((p) => p.id === entry.productId)!;
-      const matched = findMatchingSellRecord(entry) ?? dbProduct;
-      const amounts = sellEntryAmounts[idx];
-      const lineFinal = Number.isFinite(amounts.finalNum) ? amounts.finalNum : 0;
-      const linePaid = Math.round(Math.min(lineFinal, Math.max(0, paidRemaining)) * 100) / 100;
-      paidRemaining = Math.round((paidRemaining - linePaid) * 100) / 100;
-      const lineDue = Math.round(Math.max(0, lineFinal - linePaid) * 100) / 100;
-      const cleanDiscount = entry.discount.trim() || '0';
-      return {
-        id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${idx}`,
-        invoiceNumber: `SINV-${String(sales.length + idx + 1).padStart(4, '0')}`,
-        clientId: savedClient.id,
-        clientName: savedClient.clientName,
-        clientPhone: savedClient.phoneNumber,
-        clientEmail: savedClient.email,
-        clientExtraFields: cleanedClientExtras,
-        productId: matched.id,
-        productName: dbProduct.productName,
-        size: entry.size.trim(),
-        color: entry.color.trim(),
-        sellingPrice: entry.sellingPrice.trim(),
-        quantity: entry.quantity.trim(),
-        date: cleanDate,
-        discountValue: cleanDiscount,
-        discountMode: entry.discountMode,
-        totalPrice: amounts.total,
-        priceAfterDiscount: amounts.final,
-        paidAmount: roundTwo(linePaid),
-        dueAmount: roundTwo(lineDue),
-        duePayments:
-          linePaid > 0
-            ? [
-                {
-                  id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-init-${idx}`,
-                  amount: roundTwo(linePaid),
-                  date: cleanDate,
-                },
-              ]
-            : [],
-        extraFields: cleanedProductExtras,
-        createdAt: nowIso,
-      };
-    });
-
-    const nextSales = [...[...newSales].reverse(), ...sales];
-    setSales(nextSales);
-    localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
-
-    const clientDisplayLabel =
-      savedClient.clientName && savedClient.clientName !== '-'
-        ? savedClient.clientName
-        : savedClient.phoneNumber !== '-'
-          ? savedClient.phoneNumber
-          : 'walk-in client';
-    const invoiceList = newSales.map((s) => s.invoiceNumber).join(', ');
-
+  const resetSellForm = () => {
     setSellClientSearch('');
     setSellClientId('');
     setSellClientName('-');
@@ -5049,35 +5341,317 @@ export default function App() {
     setSellProductExtraFields([]);
     setSellClientError('');
     setSellFormError('');
-    setSellFormMessage(
-      `Sale completed! ${newSales.length} ${newSales.length === 1 ? 'product' : 'products'} sold to ${clientDisplayLabel} — Invoice${
-        newSales.length > 1 ? 's' : ''
-      } ${invoiceList}.`
-    );
-    setCongratsSellInvoice(newSales[0]);
+    setEditingSellGroupKey(null);
   };
 
-  const handleDeleteSale = (saleId: string) => {
-    const target = sales.find((s) => s.id === saleId);
+  const handleCancelEditSellInvoice = () => {
+    requestConfirmation(
+      'Cancel Editing',
+      `Discard your changes to invoice ${editingSellGroup?.invoiceNumber ?? ''}? The invoice will stay as it was.`,
+      () => {
+        resetSellForm();
+        setSellFormMessage('');
+      },
+      { confirmLabel: 'Discard Changes', variant: 'danger' }
+    );
+  };
+
+  // Load an existing sell invoice into the Sell Product form so it can be edited
+  const handleStartEditSellInvoice = (group: SellInvoiceGroup) => {
+    const client =
+      clients.find((c) => c.id === group.clientId) ??
+      clients.find(
+        (c) => group.clientPhone !== '-' && c.phoneNumber.trim() === group.clientPhone.trim()
+      );
+    setEditingSellGroupKey(group.key);
+    setSellClientId(client?.id ?? '');
+    setSellClientSearch(
+      client
+        ? client.clientName && client.clientName !== '-'
+          ? `${client.phoneNumber} — ${client.clientName}`
+          : client.phoneNumber !== '-'
+            ? client.phoneNumber
+            : ''
+        : ''
+    );
+    setSellClientName(group.clientName || '-');
+    setSellClientPhone(group.clientPhone || '-');
+    setSellClientEmail(group.clientEmail || '-');
+    setSellClientExtraFields(group.clientExtraFields.map((f) => ({ ...f })));
+    setSellEntries(
+      group.lines.map((line) => {
+        const product =
+          products.find((p) => p.id === line.productId) ??
+          products.find((p) => normalizeToken(p.productName) === normalizeToken(line.productName));
+        return {
+          ...createEmptySellEntry(),
+          productId: product?.id ?? '',
+          productName: product?.productName ?? line.productName,
+          search: line.productName,
+          size: line.size,
+          color: line.color,
+          sellingPrice: line.sellingPrice,
+          quantity: line.quantity,
+          discount: line.discountValue || '0',
+          discountMode: line.discountMode,
+        };
+      })
+    );
+    setSellDate(group.date || getTodayDateString());
+    setSellPaidNow(roundTwo(group.paid));
+    setSellProductExtraFields((group.lines[0]?.extraFields ?? []).map((f) => ({ ...f })));
+    setSellSubmitAttempted(true);
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+    setActiveSellInvoicePopup(null);
+    setActivePage('sell');
+    setActiveSellTab('sell-product');
+  };
+
+  const handleSubmitSellForm = (e: FormEvent) => {
+    e.preventDefault();
+    setSellClientError('');
+    setSellFormError('');
+    setSellFormMessage('');
+    setSellSubmitAttempted(true);
+
+    const cleanClientName = sellClientName.trim() || '-';
+    const cleanClientPhone = sellClientPhone.trim() || '-';
+    const cleanClientEmail = sellClientEmail.trim() || '-';
+
+    if (!isValidNumericOrHyphen(cleanClientPhone)) {
+      setSellClientError('Phone Number must contain numbers only (or "-" if none).');
+      setSellFormError("Sale can't be confirmed — reason: client Phone Number is not valid.");
+      return;
+    }
+
+    const reasons: string[] = [];
+    sellEntries.forEach((entry, idx) => {
+      for (const problem of sellEntryProblems[idx]) {
+        reasons.push(
+          `Product ${idx + 1}${entry.productName ? ` (${entry.productName})` : ''}: ${problem}`
+        );
+      }
+    });
+
+    const cleanPaidNow = sellPaidNow.trim();
+    if (cleanPaidNow && cleanPaidNow !== '-') {
+      const paidNum = Number(cleanPaidNow);
+      if (!Number.isFinite(paidNum) || paidNum < 0) {
+        reasons.push('Paid amount must be a valid non-negative number.');
+      } else if (paidNum > sellOrderGrandTotal) {
+        reasons.push(
+          `Paid amount (${formatTakaCell(cleanPaidNow)}) cannot be more than the Grand Total (${formatTakaCell(
+            roundTwo(sellOrderGrandTotal)
+          )}).`
+        );
+      }
+    }
+    if (!sellDate.trim()) reasons.push('Date is required.');
+
+    if (reasons.length > 0) {
+      setSellFormError(
+        `${editingSellGroup ? "Changes can't be saved" : "Sale can't be confirmed"} — reason${
+          reasons.length > 1 ? 's' : ''
+        }:\n• ${reasons.join('\n• ')}`
+      );
+      return;
+    }
+
+    const editingGroup = editingSellGroup;
+    const clientDisplayLabel =
+      cleanClientName !== '-'
+        ? cleanClientName
+        : cleanClientPhone !== '-'
+          ? cleanClientPhone
+          : 'walk-in client';
+    const productSummary = sellEntries
+      .map((entry) => `${entry.productName} ×${entry.quantity.trim()}`)
+      .join(', ');
+    const paidForConfirm =
+      cleanPaidNow && cleanPaidNow !== '-' ? Number(cleanPaidNow) : sellOrderGrandTotal;
+    const dueForConfirm = Math.max(0, sellOrderGrandTotal - paidForConfirm);
+
+    const doSave = () => {
+      const cleanDate = sellDate.trim();
+      const cleanedClientExtras = sellClientExtraFields
+        .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+        .filter((f) => f.name !== '' || f.value !== '');
+      const cleanedProductExtras = sellProductExtraFields
+        .map((f) => ({ ...f, name: f.name.trim(), value: f.value.trim() }))
+        .filter((f) => f.name !== '' || f.value !== '');
+
+      // Save / update the client
+      const existingClient = sellClientId
+        ? clients.find((c) => c.id === sellClientId)
+        : clients.find(
+            (c) => cleanClientPhone !== '-' && c.phoneNumber.trim() === cleanClientPhone
+          );
+      let savedClient: Client;
+      let nextClients: Client[];
+      if (existingClient) {
+        savedClient = {
+          ...existingClient,
+          clientName:
+            cleanClientName !== '-' ? cleanClientName : existingClient.clientName || '-',
+          phoneNumber: cleanClientPhone,
+          email: cleanClientEmail,
+          extraFields: cleanedClientExtras,
+        };
+        nextClients = clients.map((c) => (c.id === existingClient.id ? savedClient : c));
+      } else {
+        savedClient = {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+          clientName: cleanClientName,
+          phoneNumber: cleanClientPhone,
+          email: cleanClientEmail,
+          extraFields: cleanedClientExtras,
+          createdAt: new Date().toISOString(),
+        };
+        nextClients = [...clients, savedClient];
+      }
+      setClients(nextClients);
+      localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(nextClients));
+
+      // One invoice for the whole sale: every product line shares the invoice number and groupId
+      const groupId = editingGroup
+        ? editingGroup.key
+        : crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      const invoiceNumber = editingGroup
+        ? editingGroup.invoiceNumber
+        : getNextSellInvoiceNumber(sales);
+      const createdAt = editingGroup ? editingGroup.createdAt : new Date().toISOString();
+
+      // Payment is applied to the products in order; any due stays on the last ones
+      let paidRemaining =
+        cleanPaidNow && cleanPaidNow !== '-' ? Number(cleanPaidNow) : sellOrderGrandTotal;
+      const newLines: SaleRecord[] = sellEntries.map((entry, idx) => {
+        const dbProduct = products.find((p) => p.id === entry.productId)!;
+        const matched = findMatchingSellRecord(entry) ?? dbProduct;
+        const amounts = sellEntryAmounts[idx];
+        const lineFinal = Number.isFinite(amounts.finalNum) ? amounts.finalNum : 0;
+        const linePaid =
+          Math.round(Math.min(lineFinal, Math.max(0, paidRemaining)) * 100) / 100;
+        paidRemaining = Math.round((paidRemaining - linePaid) * 100) / 100;
+        const lineDue = Math.round(Math.max(0, lineFinal - linePaid) * 100) / 100;
+        return {
+          id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}-${idx}`,
+          groupId,
+          lineIndex: idx,
+          invoiceNumber,
+          clientId: savedClient.id,
+          clientName: savedClient.clientName,
+          clientPhone: savedClient.phoneNumber,
+          clientEmail: savedClient.email,
+          clientExtraFields: cleanedClientExtras,
+          productId: matched.id,
+          productName: dbProduct.productName,
+          size: entry.size.trim(),
+          color: entry.color.trim(),
+          sellingPrice: entry.sellingPrice.trim(),
+          quantity: entry.quantity.trim(),
+          date: cleanDate,
+          discountValue: entry.discount.trim() || '0',
+          discountMode: entry.discountMode,
+          totalPrice: amounts.total,
+          priceAfterDiscount: amounts.final,
+          paidAmount: roundTwo(linePaid),
+          dueAmount: roundTwo(lineDue),
+          duePayments:
+            linePaid > 0
+              ? [
+                  {
+                    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-pay-${idx}`,
+                    amount: roundTwo(linePaid),
+                    date: cleanDate,
+                  },
+                ]
+              : [],
+          extraFields: cleanedProductExtras,
+          createdAt,
+        };
+      });
+
+      let nextSales: SaleRecord[];
+      if (editingGroup) {
+        nextSales = [];
+        let inserted = false;
+        for (const s of sales) {
+          if (getSaleGroupKey(s) === editingGroup.key) {
+            if (!inserted) {
+              nextSales.push(...newLines);
+              inserted = true;
+            }
+            continue;
+          }
+          nextSales.push(s);
+        }
+        if (!inserted) nextSales = [...newLines, ...nextSales];
+      } else {
+        nextSales = [...newLines, ...sales];
+      }
+      setSales(nextSales);
+      localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
+
+      resetSellForm();
+      if (editingGroup) {
+        setSellFormMessage(`Invoice ${invoiceNumber} updated.`);
+        setActiveSellInvoicePopup(groupId);
+      } else {
+        setSellFormMessage(
+          `Sale completed! Invoice ${invoiceNumber} created for ${clientDisplayLabel} (${newLines.length} ${
+            newLines.length === 1 ? 'product' : 'products'
+          }).`
+        );
+        setCongratsSellInvoice(groupId);
+      }
+    };
+
+    requestConfirmation(
+      editingGroup ? 'Confirm Invoice Changes' : 'Confirm Sale',
+      editingGroup
+        ? `Save changes to invoice ${editingGroup.invoiceNumber}? Products: ${productSummary}. New Grand Total: ${formatTakaCell(
+            roundTwo(sellOrderGrandTotal)
+          )}${dueForConfirm > 0 ? `, Due: ${formatTakaCell(roundTwo(dueForConfirm))}` : ''}.`
+        : `Sell ${sellEntries.length} ${
+            sellEntries.length === 1 ? 'product' : 'products'
+          } to "${clientDisplayLabel}"? Products: ${productSummary}. Grand Total: ${formatTakaCell(
+            roundTwo(sellOrderGrandTotal)
+          )}${dueForConfirm > 0 ? `, Due: ${formatTakaCell(roundTwo(dueForConfirm))}` : ''}.`,
+      doSave,
+      { confirmLabel: editingGroup ? 'Save Changes' : 'Complete Sale' }
+    );
+  };
+
+  const handleDeleteSale = (groupKey: string) => {
+    const target = sellInvoiceGroups.find((g) => g.key === groupKey);
+    if (!target) return;
     requestConfirmation(
       'Confirm Delete Sell Invoice',
-      `Are you sure you want to delete sell invoice ${target?.invoiceNumber ?? ''}?`,
+      `Are you sure you want to delete sell invoice ${target.invoiceNumber}${
+        target.lines.length > 1 ? ` (${target.lines.length} products)` : ''
+      }? The sold quantities will go back into stock.`,
       () => {
-        const next = sales.filter((s) => s.id !== saleId);
+        const next = sales.filter((s) => getSaleGroupKey(s) !== groupKey);
         setSales(next);
         localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(next));
-        if (activeSellInvoicePopup?.id === saleId) {
+        if (activeSellInvoicePopup === groupKey) {
           setActiveSellInvoicePopup(null);
         }
-        if (congratsSellInvoice?.id === saleId) {
+        if (congratsSellInvoice === groupKey) {
           setCongratsSellInvoice(null);
+        }
+        if (editingSellGroupKey === groupKey) {
+          resetSellForm();
         }
       },
       { confirmLabel: 'Delete', variant: 'danger' }
     );
   };
 
-  // Clients tab CRUD & Excel-sheet helpers
   const handleAddClientExtraField = () => {
     setNewClientExtraFields((prev) => [...prev, createEmptyField()]);
     setClientTabError('');
@@ -5341,20 +5915,27 @@ export default function App() {
       date: getTodayDateString(),
     };
 
-    const nextSales = sales.map((s) =>
-      s.id === sale.id
-        ? {
-            ...s,
-            paidAmount: nextPaid,
-            dueAmount: nextDue,
-            duePayments: [...(s.duePayments ?? []), paymentEntry],
-          }
-        : s
+    requestConfirmation(
+      'Confirm Payment',
+      `Record a payment of ${formatTakaCell(roundTwo(payNum))} for ${sale.productName} (invoice ${sale.invoiceNumber})? Remaining due will be ${formatTakaCell(nextDue)}.`,
+      () => {
+        const nextSales = sales.map((s) =>
+          s.id === sale.id
+            ? {
+                ...s,
+                paidAmount: nextPaid,
+                dueAmount: nextDue,
+                duePayments: [...(s.duePayments ?? []), paymentEntry],
+              }
+            : s
+        );
+        setSales(nextSales);
+        localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
+        setClientDuePayInputs((prev) => ({ ...prev, [sale.id]: '' }));
+        setClientDuePayError('');
+      },
+      { confirmLabel: 'Record Payment' }
     );
-    setSales(nextSales);
-    localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(nextSales));
-    setClientDuePayInputs((prev) => ({ ...prev, [sale.id]: '' }));
-    setClientDuePayError('');
   };
 
   const activePopupClientIndex = editingClientId
@@ -6098,14 +6679,23 @@ export default function App() {
   }, [lowStockKeySignature, productKeySignature]);
 
   const handleRemindStockWarning = (item: LowStockItem) => {
-    const until = new Date(Date.now() + STOCK_WARNING_REMIND_HOURS * 60 * 60 * 1000).toISOString();
-    saveStockWarningPrefs({
-      ...stockWarningPrefs,
-      [item.key]: { ...stockWarningPrefs[item.key], snoozeUntil: until },
-    });
-    setWarningNow(Date.now());
-    setWarningMessage(
-      `Reminder set — the warning for "${item.productName}" will come back in ${STOCK_WARNING_REMIND_HOURS} hours if it is still low on stock.`
+    requestConfirmation(
+      'Set Reminder',
+      `Hide the warning for "${item.productName}" for ${STOCK_WARNING_REMIND_HOURS} hours? It will come back after that if the product is still low on stock.`,
+      () => {
+        const until = new Date(
+          Date.now() + STOCK_WARNING_REMIND_HOURS * 60 * 60 * 1000
+        ).toISOString();
+        saveStockWarningPrefs({
+          ...stockWarningPrefs,
+          [item.key]: { ...stockWarningPrefs[item.key], snoozeUntil: until },
+        });
+        setWarningNow(Date.now());
+        setWarningMessage(
+          `Reminder set — the warning for "${item.productName}" will come back in ${STOCK_WARNING_REMIND_HOURS} hours if it is still low on stock.`
+        );
+      },
+      { confirmLabel: 'Set Reminder' }
     );
   };
 
@@ -6122,11 +6712,18 @@ export default function App() {
   };
 
   const handleRestoreStockWarning = (item: LowStockItem) => {
-    const next = { ...stockWarningPrefs };
-    delete next[item.key];
-    saveStockWarningPrefs(next);
-    setWarningNow(Date.now());
-    setWarningMessage(`Warning for "${item.productName}" is active again.`);
+    requestConfirmation(
+      'Turn Warning On',
+      `Show the low-stock warning for "${item.productName}" again now?`,
+      () => {
+        const next = { ...stockWarningPrefs };
+        delete next[item.key];
+        saveStockWarningPrefs(next);
+        setWarningNow(Date.now());
+        setWarningMessage(`Warning for "${item.productName}" is active again.`);
+      },
+      { confirmLabel: 'Turn On' }
+    );
   };
 
   const formatReminderTime = (iso: string | undefined): string => {
@@ -11526,7 +12123,7 @@ export default function App() {
                     <h2 className="account-title compact-form-title">Sell Product</h2>
                     <div className="compact-form-header-actions">
                       <button type="submit" className="product-save-btn compact-submit-btn">
-                        Save Sell
+                        {editingSellGroup ? 'Save Changes' : 'Save Sell'}
                       </button>
                     </div>
                   </div>
@@ -11535,6 +12132,23 @@ export default function App() {
                     <div className="auth-error sell-form-error-box">{sellFormError}</div>
                   )}
                   {sellFormMessage && <div className="save-success">{sellFormMessage}</div>}
+
+                  {editingSellGroup && (
+                    <div className="sell-edit-banner">
+                      <Pencil />
+                      <span>
+                        Editing invoice <strong>{editingSellGroup.invoiceNumber}</strong> — change
+                        anything below, then click Save Changes.
+                      </span>
+                      <button
+                        type="button"
+                        className="product-cancel-btn"
+                        onClick={handleCancelEditSellInvoice}
+                      >
+                        Cancel Edit
+                      </button>
+                    </div>
+                  )}
 
                   <div className="sell-bento-grid">
                     {/* Left Column: Client Information */}
@@ -11810,7 +12424,7 @@ export default function App() {
                               ? getEffectiveUnitPrice(matched.price, matched.discountPercent || '0')
                               : null;
                             const stock = entry.productName
-                              ? getAvailableStockForProduct(entry.productName)
+                              ? getSellableStock(entry.productName)
                               : null;
                             const dropdownOpen = openSellEntryDropdownId === entry.entryId;
                             const entryProducts = getFilteredProductsForEntry(
@@ -12281,7 +12895,7 @@ export default function App() {
                           </button>
 
                           <button type="submit" className="auth-submit compact-submit-full">
-                            Save Sell
+                            {editingSellGroup ? 'Save Changes' : 'Save Sell'}
                           </button>
                         </div>
                       </div>
@@ -12309,12 +12923,14 @@ export default function App() {
                 </div>
 
                 <div className="manage-list-col manage-list-col-full">
-                  {sales.length === 0 ? (
+                  {sellInvoiceGroups.length === 0 ? (
                     <div className="search-empty">No sell invoices saved yet.</div>
                   ) : (
                     <div className="excel-table-card">
                       <div className="excel-table-hint excel-table-hint-row">
-                        <span>Click any sell invoice row to view, print, download, or delete.</span>
+                        <span>
+                          Click any sell invoice row to view, edit, print, download, or delete.
+                        </span>
                         <button
                           type="button"
                           className="excel-download-btn"
@@ -12333,41 +12949,53 @@ export default function App() {
                               <th>Date</th>
                               <th>Client Name</th>
                               <th>Phone</th>
-                              <th>Product</th>
+                              <th>Products</th>
                               <th>Qty</th>
                               <th>Total Price</th>
                               <th>Discount</th>
-                              <th>Price After Discount</th>
+                              <th>Grand Total</th>
+                              <th>Due</th>
                               {sellInvoicesAction === 'delete' && (
                                 <th className="excel-col-action">Action</th>
                               )}
                             </tr>
                           </thead>
                           <tbody>
-                            {sales.map((sale, index) => (
+                            {sellInvoiceGroups.map((group, index) => (
                               <tr
-                                key={sale.id}
+                                key={group.key}
                                 className="excel-row"
                                 tabIndex={0}
-                                onClick={() => setActiveSellInvoicePopup(sale)}
+                                onClick={() => setActiveSellInvoicePopup(group.key)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
-                                    setActiveSellInvoicePopup(sale);
+                                    setActiveSellInvoicePopup(group.key);
                                   }
                                 }}
                               >
                                 <td className="excel-col-num">{index + 1}</td>
-                                <td>{sale.invoiceNumber}</td>
-                                <td>{formatExcelCell(sale.date)}</td>
-                                <td>{formatExcelCell(sale.clientName)}</td>
-                                <td>{formatExcelCell(sale.clientPhone)}</td>
-                                <td>{formatExcelCell(sale.productName)}</td>
-                                <td>{formatExcelCell(sale.quantity)}</td>
-                                <td>{formatTakaCell(sale.totalPrice)}</td>
-                                <td>{formatSellDiscountLabel(sale)}</td>
+                                <td>{group.invoiceNumber}</td>
+                                <td>{formatExcelCell(group.date)}</td>
+                                <td>{formatExcelCell(group.clientName)}</td>
+                                <td>{formatExcelCell(group.clientPhone)}</td>
                                 <td>
-                                  {formatTakaCell(sale.priceAfterDiscount || sale.totalPrice)}
+                                  {group.lines.map((l) => l.productName).join(', ')}
+                                  {group.lines.length > 1 && (
+                                    <span className="sell-invoice-count">
+                                      {' '}
+                                      ({group.lines.length} products)
+                                    </span>
+                                  )}
+                                </td>
+                                <td>{group.totalQty}</td>
+                                <td>{formatTakaCell(roundTwo(group.total))}</td>
+                                <td>{formatTakaCell(roundTwo(group.discount))}</td>
+                                <td>
+                                  <strong>{formatTakaCell(roundTwo(group.final))}</strong>
+                                </td>
+                                <td className={group.due > 0 ? 'analytics-net-negative' : ''}>
+                                  {group.due > 0 ? formatTakaCell(roundTwo(group.due)) : '-'}
                                 </td>
                                 {sellInvoicesAction === 'delete' && (
                                   <td
@@ -12377,7 +13005,7 @@ export default function App() {
                                     <button
                                       type="button"
                                       className="product-action-btn product-delete-btn"
-                                      onClick={() => handleDeleteSale(sale.id)}
+                                      onClick={() => handleDeleteSale(group.key)}
                                     >
                                       <Trash2 />
                                       <span>Delete</span>
@@ -14525,7 +15153,9 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="invoice-modal-title"
-          onClick={() => setActiveInvoicePopup(null)}
+          onClick={() => {
+            if (!purchaseInvoiceDraft) setActiveInvoicePopup(null);
+          }}
         >
           <div className="modal-card invoice-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header invoice-modal-topbar">
@@ -14535,6 +15165,16 @@ export default function App() {
                 </h2>
               </div>
               <div className="invoice-modal-actions">
+                {!purchaseInvoiceDraft && (
+                  <button
+                    type="button"
+                    className="product-action-btn"
+                    onClick={() => handleStartEditPurchaseInvoice(activeInvoicePopup)}
+                  >
+                    <Pencil />
+                    <span>Edit</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="product-action-btn"
@@ -14562,7 +15202,13 @@ export default function App() {
                 <button
                   type="button"
                   className="modal-close-btn"
-                  onClick={() => setActiveInvoicePopup(null)}
+                  onClick={() => {
+                    if (purchaseInvoiceDraft) {
+                      handleCancelPurchaseInvoiceEdit();
+                    } else {
+                      setActiveInvoicePopup(null);
+                    }
+                  }}
                   aria-label="Close invoice"
                 >
                   <X />
@@ -14570,6 +15216,218 @@ export default function App() {
               </div>
             </div>
 
+            {purchaseInvoiceDraft && purchaseInvoiceDraft.invoiceId === activeInvoicePopup.id ? (
+              <div className="invoice-edit-form">
+                <div className="sell-edit-banner">
+                  <Pencil />
+                  <span>
+                    Editing purchase invoice <strong>{activeInvoicePopup.invoiceNumber}</strong>.
+                    Matching products in All Products are updated too.
+                  </span>
+                </div>
+
+                {purchaseInvoiceEditError && (
+                  <div className="auth-error sell-form-error-box">{purchaseInvoiceEditError}</div>
+                )}
+
+                <div className="compact-grid-3">
+                  <label className="auth-field">
+                    <span>Date</span>
+                    <input
+                      type="date"
+                      value={purchaseInvoiceDraft.date}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setPurchaseInvoiceDraft((prev) => (prev ? { ...prev, date: v } : prev));
+                        setPurchaseInvoiceEditError('');
+                      }}
+                    />
+                  </label>
+                  <label className="auth-field">
+                    <span>Dealer Name</span>
+                    <input
+                      type="text"
+                      value={purchaseInvoiceDraft.dealerName}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setPurchaseInvoiceDraft((prev) => (prev ? { ...prev, dealerName: v } : prev));
+                        setPurchaseInvoiceEditError('');
+                      }}
+                    />
+                  </label>
+                  <label className="auth-field">
+                    <span>Dealer Phone</span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={purchaseInvoiceDraft.dealerPhone}
+                      onChange={(e) => {
+                        const v = sanitizeNumericOrHyphen(e.target.value);
+                        setPurchaseInvoiceDraft((prev) => (prev ? { ...prev, dealerPhone: v } : prev));
+                        setPurchaseInvoiceEditError('');
+                      }}
+                    />
+                  </label>
+                  <label className="auth-field">
+                    <span>Dealer Company</span>
+                    <input
+                      type="text"
+                      value={purchaseInvoiceDraft.dealerCompany}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setPurchaseInvoiceDraft((prev) =>
+                          prev ? { ...prev, dealerCompany: v } : prev
+                        );
+                        setPurchaseInvoiceEditError('');
+                      }}
+                    />
+                  </label>
+                  <label className="auth-field">
+                    <span>Discount (%)</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={purchaseInvoiceDraft.discountPercent}
+                      onChange={(e) => {
+                        const v = sanitizePercentage(e.target.value);
+                        setPurchaseInvoiceDraft((prev) =>
+                          prev ? { ...prev, discountPercent: v } : prev
+                        );
+                        setPurchaseInvoiceEditError('');
+                      }}
+                      placeholder="0"
+                    />
+                  </label>
+                </div>
+
+                <div className="excel-table-wrap invoice-table-wrap">
+                  <table className="excel-table invoice-edit-table">
+                    <thead>
+                      <tr>
+                        <th className="excel-col-num">#</th>
+                        <th>Product</th>
+                        <th>Size</th>
+                        <th>Color</th>
+                        <th>Purchase Price</th>
+                        <th>Qty</th>
+                        <th>Total Cost</th>
+                        <th className="excel-col-action">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {purchaseInvoiceDraft.items.map((it, idx) => (
+                        <tr key={it.key}>
+                          <td className="excel-col-num">{idx + 1}</td>
+                          <td>
+                            <input
+                              type="text"
+                              value={it.productName}
+                              onChange={(e) =>
+                                updatePurchaseDraftItem(it.key, { productName: e.target.value })
+                              }
+                              aria-label={`Product ${idx + 1} name`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="text"
+                              value={it.size}
+                              onChange={(e) => updatePurchaseDraftItem(it.key, { size: e.target.value })}
+                              aria-label={`Product ${idx + 1} size`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="text"
+                              value={it.color}
+                              onChange={(e) =>
+                                updatePurchaseDraftItem(it.key, { color: e.target.value })
+                              }
+                              aria-label={`Product ${idx + 1} color`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={it.purchasePrice}
+                              onChange={(e) =>
+                                updatePurchaseDraftItem(it.key, {
+                                  purchasePrice: sanitizeDecimalOrHyphen(e.target.value),
+                                })
+                              }
+                              aria-label={`Product ${idx + 1} purchase price`}
+                            />
+                          </td>
+                          <td>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={it.purchaseQuantity}
+                              onChange={(e) =>
+                                updatePurchaseDraftItem(it.key, {
+                                  purchaseQuantity: sanitizeNumericOrHyphen(e.target.value),
+                                })
+                              }
+                              aria-label={`Product ${idx + 1} quantity`}
+                            />
+                          </td>
+                          <td>
+                            <strong>
+                              {formatTakaCell(computeTotalCost(it.purchasePrice, it.purchaseQuantity))}
+                            </strong>
+                          </td>
+                          <td className="excel-col-action">
+                            {purchaseInvoiceDraft.items.length > 1 && (
+                              <button
+                                type="button"
+                                className="product-action-btn product-delete-btn"
+                                onClick={() => removePurchaseDraftItem(it.key)}
+                              >
+                                <Trash2 />
+                                <span>Remove</span>
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="invoice-totals">
+                  <div className="invoice-total-row">
+                    <span>Total Price</span>
+                    <span>{formatTakaCell(roundTwo(purchaseDraftTotals.subtotal))}</span>
+                  </div>
+                  <div className="invoice-total-row">
+                    <span>Discount Per Unit</span>
+                    <span>{formatTakaCell(purchaseDraftTotals.perUnit || '0')}</span>
+                  </div>
+                  <div className="invoice-total-row invoice-total-final">
+                    <span>Price After Discount</span>
+                    <span>{formatTakaCell(purchaseDraftTotals.after)}</span>
+                  </div>
+                </div>
+
+                <div className="confirm-actions">
+                  <button
+                    type="button"
+                    className="product-cancel-btn"
+                    onClick={handleCancelPurchaseInvoiceEdit}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="product-save-btn"
+                    onClick={handleSavePurchaseInvoiceEdit}
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="invoice-sheet">
               <div className="invoice-sheet-header">
                 <div className="brand invoice-brand">
@@ -14687,11 +15545,12 @@ export default function App() {
                 </div>
               </div>
             </div>
+            )}
           </div>
         </div>
       )}
 
-      {congratsSellInvoice && (
+      {congratsSellGroup && (
         <div
           className="modal-backdrop"
           role="dialog"
@@ -14707,18 +15566,22 @@ export default function App() {
               Sale Completed!
             </h2>
             <p className="congrats-text">
-              Your sell invoice <strong>{congratsSellInvoice.invoiceNumber}</strong> for{' '}
-              <strong>{congratsSellInvoice.productName}</strong> has been saved to{' '}
-              <strong>Sell Invoices</strong>.
+              Your sell invoice <strong>{congratsSellGroup.invoiceNumber}</strong> for{' '}
+              <strong>
+                {congratsSellGroup.lines.length === 1
+                  ? congratsSellGroup.lines[0].productName
+                  : `${congratsSellGroup.lines.length} products`}
+              </strong>{' '}
+              has been saved to <strong>Sell Invoices</strong>.
             </p>
             <div className="congrats-actions">
               <button
                 type="button"
                 className="product-save-btn invoice-gen-btn"
                 onClick={() => {
-                  const saleInv = congratsSellInvoice;
+                  const key = congratsSellGroup.key;
                   setCongratsSellInvoice(null);
-                  setActiveSellInvoicePopup(saleInv);
+                  setActiveSellInvoicePopup(key);
                 }}
               >
                 <Receipt />
@@ -14736,7 +15599,7 @@ export default function App() {
         </div>
       )}
 
-      {activeSellInvoicePopup && (
+      {activeSellInvoice && (
         <div
           className="modal-backdrop"
           role="dialog"
@@ -14748,14 +15611,22 @@ export default function App() {
             <div className="modal-header invoice-modal-topbar">
               <div className="invoice-modal-title-group">
                 <h2 id="sell-invoice-modal-title" className="modal-title">
-                  Sell Invoice — {activeSellInvoicePopup.invoiceNumber}
+                  Sell Invoice — {activeSellInvoice.invoiceNumber}
                 </h2>
               </div>
               <div className="invoice-modal-actions">
                 <button
                   type="button"
                   className="product-action-btn"
-                  onClick={() => printSellInvoiceDocument(activeSellInvoicePopup)}
+                  onClick={() => handleStartEditSellInvoice(activeSellInvoice)}
+                >
+                  <Pencil />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  className="product-action-btn"
+                  onClick={() => printSellInvoiceDocument(activeSellInvoice)}
                 >
                   <Printer />
                   <span>Print</span>
@@ -14763,7 +15634,7 @@ export default function App() {
                 <button
                   type="button"
                   className="product-save-btn invoice-gen-btn"
-                  onClick={() => downloadSellInvoiceDocument(activeSellInvoicePopup)}
+                  onClick={() => downloadSellInvoiceDocument(activeSellInvoice)}
                 >
                   <Download />
                   <span>Download</span>
@@ -14771,7 +15642,7 @@ export default function App() {
                 <button
                   type="button"
                   className="product-action-btn product-delete-btn"
-                  onClick={() => handleDeleteSale(activeSellInvoicePopup.id)}
+                  onClick={() => handleDeleteSale(activeSellInvoice.key)}
                 >
                   <Trash2 />
                   <span>Delete</span>
@@ -14798,9 +15669,9 @@ export default function App() {
                 <div className="invoice-meta">
                   <div className="invoice-meta-label">SELL INVOICE</div>
                   <div>
-                    Invoice No: <strong>{activeSellInvoicePopup.invoiceNumber}</strong>
+                    Invoice No: <strong>{activeSellInvoice.invoiceNumber}</strong>
                   </div>
-                  <div>Date: {formatExcelCell(activeSellInvoicePopup.date)}</div>
+                  <div>Date: {formatExcelCell(activeSellInvoice.date)}</div>
                 </div>
               </div>
 
@@ -14809,17 +15680,17 @@ export default function App() {
                   <h3>Client Information</h3>
                   <div>
                     <span>Client Name:</span>{' '}
-                    <strong>{formatExcelCell(activeSellInvoicePopup.clientName)}</strong>
+                    <strong>{formatExcelCell(activeSellInvoice.clientName)}</strong>
                   </div>
                   <div>
                     <span>Phone:</span>{' '}
-                    <strong>{formatExcelCell(activeSellInvoicePopup.clientPhone)}</strong>
+                    <strong>{formatExcelCell(activeSellInvoice.clientPhone)}</strong>
                   </div>
                   <div>
                     <span>Email:</span>{' '}
-                    <strong>{formatExcelCell(activeSellInvoicePopup.clientEmail)}</strong>
+                    <strong>{formatExcelCell(activeSellInvoice.clientEmail)}</strong>
                   </div>
-                  {activeSellInvoicePopup.clientExtraFields.map((field) => (
+                  {activeSellInvoice.clientExtraFields.map((field) => (
                     <div key={field.id}>
                       <span>{field.name || 'Detail'}:</span>{' '}
                       <strong>{formatExcelCell(field.value)}</strong>
@@ -14831,11 +15702,13 @@ export default function App() {
                   <h3>Sale Details</h3>
                   <div>
                     <span>Sale Date:</span>{' '}
-                    <strong>{formatExcelCell(activeSellInvoicePopup.date)}</strong>
+                    <strong>{formatExcelCell(activeSellInvoice.date)}</strong>
                   </div>
                   <div>
-                    <span>Quantity Sold:</span>{' '}
-                    <strong>{formatExcelCell(activeSellInvoicePopup.quantity)}</strong>
+                    <span>Products:</span> <strong>{activeSellInvoice.lines.length}</strong>
+                  </div>
+                  <div>
+                    <span>Total Quantity:</span> <strong>{activeSellInvoice.totalQty}</strong>
                   </div>
                 </div>
               </div>
@@ -14850,32 +15723,34 @@ export default function App() {
                       <th>Color</th>
                       <th>Selling Price</th>
                       <th>Qty</th>
-                      <th>Total Price</th>
+                      <th>Discount</th>
+                      <th>Final Price</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td className="excel-col-num">1</td>
-                      <td>
-                        <div className="invoice-item-name">
-                          {activeSellInvoicePopup.productName}
-                        </div>
-                        {activeSellInvoicePopup.extraFields.length > 0 && (
-                          <div className="invoice-item-extras">
-                            {activeSellInvoicePopup.extraFields
-                              .map((f) => `${f.name || 'Extra'}: ${f.value || '-'}`)
-                              .join(' | ')}
-                          </div>
-                        )}
-                      </td>
-                      <td>{formatExcelCell(activeSellInvoicePopup.size)}</td>
-                      <td>{formatExcelCell(activeSellInvoicePopup.color)}</td>
-                      <td>{formatTakaCell(activeSellInvoicePopup.sellingPrice)}</td>
-                      <td>{formatExcelCell(activeSellInvoicePopup.quantity)}</td>
-                      <td>
-                        <strong>{formatTakaCell(activeSellInvoicePopup.totalPrice)}</strong>
-                      </td>
-                    </tr>
+                    {activeSellInvoice.lines.map((line, idx) => (
+                      <tr key={line.id}>
+                        <td className="excel-col-num">{idx + 1}</td>
+                        <td>
+                          <div className="invoice-item-name">{line.productName}</div>
+                          {line.extraFields.length > 0 && (
+                            <div className="invoice-item-extras">
+                              {line.extraFields
+                                .map((f) => `${f.name || 'Extra'}: ${f.value || '-'}`)
+                                .join(' | ')}
+                            </div>
+                          )}
+                        </td>
+                        <td>{formatExcelCell(line.size)}</td>
+                        <td>{formatExcelCell(line.color)}</td>
+                        <td>{formatTakaCell(line.sellingPrice)}</td>
+                        <td>{formatExcelCell(line.quantity)}</td>
+                        <td>{formatSellDiscountLabel(line)}</td>
+                        <td>
+                          <strong>{formatTakaCell(line.priceAfterDiscount || line.totalPrice)}</strong>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -14883,20 +15758,23 @@ export default function App() {
               <div className="invoice-totals">
                 <div className="invoice-total-row">
                   <span>Total Price</span>
-                  <span>{formatTakaCell(activeSellInvoicePopup.totalPrice)}</span>
+                  <span>{formatTakaCell(roundTwo(activeSellInvoice.total))}</span>
                 </div>
                 <div className="invoice-total-row">
                   <span>Discount</span>
-                  <span>{formatSellDiscountLabel(activeSellInvoicePopup)}</span>
+                  <span>{formatTakaCell(roundTwo(activeSellInvoice.discount))}</span>
                 </div>
                 <div className="invoice-total-row invoice-total-final">
-                  <span>Price After Discount</span>
-                  <span>
-                    {formatTakaCell(
-                      activeSellInvoicePopup.priceAfterDiscount ||
-                        activeSellInvoicePopup.totalPrice
-                    )}
-                  </span>
+                  <span>Grand Total</span>
+                  <span>{formatTakaCell(roundTwo(activeSellInvoice.final))}</span>
+                </div>
+                <div className="invoice-total-row">
+                  <span>Paid</span>
+                  <span>{formatTakaCell(roundTwo(activeSellInvoice.paid))}</span>
+                </div>
+                <div className="invoice-total-row">
+                  <span>Due</span>
+                  <span>{formatTakaCell(roundTwo(activeSellInvoice.due))}</span>
                 </div>
               </div>
             </div>

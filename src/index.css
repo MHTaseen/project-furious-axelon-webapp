@@ -4412,3 +4412,64 @@ body {
   color: var(--accent);
   font-size: 1.1rem;
 }
+
+/* ===================== Invoice editing ===================== */
+.sell-edit-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: var(--auto-bg);
+  border: 1px solid var(--auto-border);
+  color: var(--auto-text);
+  font-size: 0.88rem;
+}
+
+.sell-edit-banner > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.sell-edit-banner > span {
+  flex: 1 1 220px;
+}
+
+.sell-edit-banner .product-cancel-btn {
+  height: 32px;
+}
+
+.invoice-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.invoice-edit-table input {
+  width: 100%;
+  min-width: 70px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+}
+
+.invoice-edit-table input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.sell-invoice-count {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.invoice-modal-card:has(.invoice-edit-form) {
+  max-width: 1080px;
+}
